@@ -42,6 +42,10 @@ test("selectTemplateKey should use 8-axle models first", () => {
   assert.equal(selectTemplateKey("HXD1-123", "c1", doc.templateSelection), "8Axle+C1C2C3");
   assert.equal(selectTemplateKey("SS4G", "C6", doc.templateSelection), "8Axle+C4C5C6");
   assert.equal(selectTemplateKey("FXD1B-9", "c3", doc.templateSelection), "8Axle+C1C2C3");
+  assert.equal(selectTemplateKey("FXD3", "c1", doc.templateSelection), "8Axle+C1C2C3");
+  assert.equal(selectTemplateKey("FXD3001", "c4", doc.templateSelection), "8Axle+C4C5C6");
+  assert.equal(selectTemplateKey("FXN3", "c2", doc.templateSelection), "8Axle+C1C2C3");
+  assert.equal(selectTemplateKey("FXN3001", "C5", doc.templateSelection), "8Axle+C4C5C6");
 });
 
 test("selectTemplateKey should fallback to 6-axle for other models", () => {
@@ -55,6 +59,9 @@ test("selectTemplateKey should fallback to 6-axle for other models", () => {
   assert.equal(selectTemplateKey("HXD10001A", "C2", doc.templateSelection), "8Axle+C1C2C3");
   assert.equal(selectTemplateKey("SS4G0736A", "c4", doc.templateSelection), "8Axle+C4C5C6");
   assert.equal(selectTemplateKey("FXD1B0002A", "c3", doc.templateSelection), "8Axle+C1C2C3");
+  assert.equal(selectTemplateKey("FXD1001", "c1", doc.templateSelection), "6Axle+C1C2C3");
+  assert.equal(selectTemplateKey("FXN3C0001", "c1", doc.templateSelection), "6Axle+C1C2C3");
+  assert.equal(selectTemplateKey("FXN5C", "c6", doc.templateSelection), "6Axle+C4C5C6");
 });
 
 test("buildSlotSeqMapFromDoc should map slots for selected template", () => {

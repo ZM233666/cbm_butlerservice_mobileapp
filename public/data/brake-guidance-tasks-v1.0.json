@@ -7,7 +7,9 @@
       "8Axle": [
         "HXD1",
         "SS4G",
-        "FXD1B"
+        "FXD1B",
+        "FXD3",
+        "FXN3"
       ],
       "6Axle": [
         "*"
@@ -31,7 +33,9 @@
         "models": [
           "HXD1",
           "SS4G",
-          "FXD1B"
+          "FXD1B",
+          "FXD3",
+          "FXN3"
         ],
         "maintenance": [
           "C1",
@@ -45,7 +49,9 @@
         "models": [
           "HXD1",
           "SS4G",
-          "FXD1B"
+          "FXD1B",
+          "FXD3",
+          "FXN3"
         ],
         "maintenance": [
           "C4",

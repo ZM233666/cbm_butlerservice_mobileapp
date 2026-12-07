@@ -77,23 +77,22 @@ function onInput(raw: string) {
     generation += 1
     loading.value = false
     rows.value = []
-    message.value = '输入车号开始筛选'
-    open.value = true
-    activeIndex.value = -1
+    message.value = ''
+    closeMenu()
     return
   }
   scheduleLoad(text)
 }
 
 function openMenu() {
-  open.value = true
   const text = query.value.trim()
   if (!text) {
     rows.value = []
-    message.value = '输入车号开始筛选'
-    loading.value = false
+    message.value = ''
+    closeMenu()
     return
   }
+  open.value = true
   if (!rows.value.length) scheduleLoad(text)
 }
 

@@ -234,12 +234,14 @@
   function extractModelToken(raw) {
     const s = String(raw || "").trim().toUpperCase().replace(/\s+/g, "");
     if (!s) return "";
-    const known = ["HXD1", "SS4G", "FXD1B"];
+    const compact = s.replace(/[-_]/g, "");
+    const known = ["FXD1B", "FXD3", "FXN3C", "FXN5C", "FXN3", "FXD1", "HXD1C", "HXD1B", "HXD1D", "HXD3CA", "HXD3D", "HXD3C", "HXD3B", "HXD3", "HXD1", "SS4G"];
     for (let i = 0; i < known.length; i += 1) {
       const model = known[i];
-      if (s === model || s.startsWith(model + "-") || s.startsWith(model + "_")) return model;
+      if (compact === model) return model;
+      if (compact.startsWith(model) && /^\d/.test(compact.slice(model.length))) return model;
     }
-    return s.split(/[-_]/)[0] || s;
+    return compact.slice(0, 4) || compact;
   }
 
   function selectTemplateKey(modelOrTrainNo, maint) {

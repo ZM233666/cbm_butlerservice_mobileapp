@@ -170,7 +170,11 @@ export async function apiPostPublic<T>(path: string, body: unknown): Promise<T> 
   return data as T
 }
 
-export async function apiGet<T>(path: string, params?: Record<string, string>): Promise<T> {
+export async function apiGet<T>(
+  path: string,
+  params?: Record<string, string>,
+  opts?: { quiet?: boolean },
+): Promise<T> {
   const url = new URL(path, window.location.origin)
   if (params) {
     Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v))
@@ -179,7 +183,7 @@ export async function apiGet<T>(path: string, params?: Record<string, string>): 
     headers: getAuthHeaders({ accept: 'application/json' }),
   })
   if (!res.ok) {
-    notifyApiError(res.status)
+    if (!opts?.quiet) notifyApiError(res.status)
     throw new ApiError(res.status, `GET ${path} failed`)
   }
   return res.json()

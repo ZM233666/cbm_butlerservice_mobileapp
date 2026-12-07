@@ -7,6 +7,7 @@ import { useToastStore } from '@/stores/toast'
 import { useI18n } from '@/composables/useI18n'
 import MonthPicker from '@/components/common/MonthPicker.vue'
 import DatePicker from '@/components/common/DatePicker.vue'
+import TrainNoPicker from '@/components/vehicle/TrainNoPicker.vue'
 import { createTaskCentreTask, fetchGuidanceTasks, fetchTaskCentre } from '@/api/tasks'
 import type { TaskCentreResponse } from '@/types/task'
 import {
@@ -17,7 +18,6 @@ import {
 import {
   type GuidanceDocV1,
   buildPhotoCountsByTemplate,
-  deriveTrainModelFromTrainNo,
   formatGuidanceTemplateLabel,
   selectTemplateKey,
 } from '@/utils/guidance-template'
@@ -69,6 +69,7 @@ const photoCountsByTemplate = ref<Record<string, number>>({
   '6Axle+C4C5C6': 56,
 })
 
+const vehiclePicked = ref(false)
 const employeeId = computed(() => String(auth.user?.employeeId || '').trim())
 const hasSelectedMaint = computed(() => !!String(form.value.template || '').trim())
 const hasTrainModel = computed(() => !!String(form.value.trainModel || form.value.trainNo || '').trim())
@@ -134,9 +135,17 @@ function syncRequiredAttachments() {
   form.value.requiredAttachments = Number.isFinite(n) ? n : 0
 }
 
-watch(() => form.value.trainNo, (raw) => {
-  form.value.trainModel = deriveTrainModelFromTrainNo(raw)
-})
+function onTrainPicked(row: { trainNo: string; trainModel: string }) {
+  form.value.trainNo = row.trainNo
+  form.value.trainModel = row.trainModel
+  vehiclePicked.value = true
+}
+
+function onTrainCleared() {
+  form.value.trainNo = ''
+  form.value.trainModel = ''
+  vehiclePicked.value = false
+}
 
 watch([() => form.value.template, () => form.value.trainNo, () => form.value.trainModel, selectedGuidanceTemplate], () => {
   syncRequiredAttachments()
@@ -165,7 +174,7 @@ watch(() => form.value.endDate, (v) => {
 const canAddTask = computed(() => {
   if (adding.value) return false
   const templateOk = !!String(form.value.template || '').trim()
-  const trainOk = !!String(form.value.trainNo || '').trim()
+  const trainOk = vehiclePicked.value && !!String(form.value.trainNo || '').trim()
   const modelOk = !!String(form.value.trainModel || '').trim()
   const cityOk = !!String(form.value.serviceCity || '').trim()
   const endOk = !!String(form.value.endDate || '').trim()
@@ -271,6 +280,7 @@ async function addTask() {
     form.value.template = ''
     form.value.trainNo = ''
     form.value.trainModel = ''
+    vehiclePicked.value = false
     form.value.serviceCity = ''
     form.value.endDate = ''
     form.value.requiredAttachments = 0
@@ -354,7 +364,7 @@ async function addTask() {
               </div>
             </header>
             <div class="tc-step__fields">
-              <label><span>{{ t.tcTrainNo }}</span><input v-model="form.trainNo" :placeholder="t.tcTrainPlaceholder" /></label>
+              <label><span>{{ t.tcTrainNo }}</span><TrainNoPicker :committed-train-no="form.trainNo" :placeholder="t.tcTrainPlaceholder" @picked="onTrainPicked" @cleared="onTrainCleared" /></label>
               <label><span>{{ t.tcTrainModel }}</span><input v-model="form.trainModel" :placeholder="t.tcTrainModelPlaceholder" readonly /></label>
               <label><span>{{ t.tcServiceCity }}</span><input v-model="form.serviceCity" :placeholder="t.tcDepotPlaceholder" /></label>
             </div>

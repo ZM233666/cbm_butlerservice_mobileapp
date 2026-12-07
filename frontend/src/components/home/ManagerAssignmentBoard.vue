@@ -7,10 +7,10 @@ import type { FseMember, ManagerAssignment, ManagerDashboard } from '@/types/man
 import { fetchUsers } from '@/api/users'
 import { useI18n } from '@/composables/useI18n'
 import MonthPicker from '@/components/common/MonthPicker.vue'
+import TrainNoPicker from '@/components/vehicle/TrainNoPicker.vue'
 import { MAINT_LEVELS, formatMaintLabel } from '@/utils/maint'
 import {
   buildPhotoCountsByTemplate,
-  deriveTrainModelFromTrainNo,
   formatGuidanceTemplateLabel,
   selectTemplateKey,
   type GuidanceDocV1,
@@ -32,6 +32,7 @@ const region = ref('')
 const depot = ref('')
 const vehicleNo = ref('')
 const trainModel = ref('')
+const vehiclePicked = ref(false)
 const plannedStart = ref('')
 const deadline = ref('')
 const assigning = ref(false)
@@ -69,9 +70,17 @@ const checklistPillText = computed(() => {
   return `${selectedGuidanceTemplateLabel.value} · ${t.value.tcChecklistCount.replace('{n}', String(checklistCount.value))}`
 })
 
-watch(vehicleNo, (raw) => {
-  trainModel.value = deriveTrainModelFromTrainNo(raw)
-})
+function onTrainPicked(row: { trainNo: string; trainModel: string }) {
+  vehicleNo.value = row.trainNo
+  trainModel.value = row.trainModel
+  vehiclePicked.value = true
+}
+
+function onTrainCleared() {
+  vehicleNo.value = ''
+  trainModel.value = ''
+  vehiclePicked.value = false
+}
 
 async function loadGuidancePhotoCounts() {
   try {
@@ -227,11 +236,8 @@ function applyDraftFromStorage() {
       region.value = r
     }
     if (data.vehicleNo != null) vehicleNo.value = String(data.vehicleNo || '')
-    if (data.trainModel != null) {
-      trainModel.value = String(data.trainModel || '')
-    } else if (data.vehicleNo != null) {
-      trainModel.value = deriveTrainModelFromTrainNo(vehicleNo.value)
-    }
+    trainModel.value = ''
+    vehiclePicked.value = false
     if (data.plannedStart != null) plannedStart.value = String(data.plannedStart || '')
     if (data.deadline != null) deadline.value = String(data.deadline || '')
   } catch {
@@ -298,7 +304,8 @@ async function onAssign() {
     !assignee.value ||
     !maint.value ||
     !depot.value.trim() ||
-    !vehicleNo.value.trim() ||
+    !vehiclePicked.value ||
+    !vehicleNo.value ||
     !trainModel.value.trim() ||
     !plannedStart.value ||
     !deadline.value
@@ -318,7 +325,7 @@ async function onAssign() {
       assignedToEmployeeId: assignee.value,
       maint: maint.value,
       depot: depotText,
-      vehicleNo: vehicleNo.value.trim(),
+      vehicleNo: vehicleNo.value,
       trainModel: trainModel.value.trim(),
       plannedStart: plannedStart.value,
       deadline: deadline.value,
@@ -347,6 +354,7 @@ async function onAssign() {
     depot.value = ''
     vehicleNo.value = ''
     trainModel.value = ''
+    vehiclePicked.value = false
     maint.value = ''
     plannedStart.value = ''
     await load()
@@ -409,7 +417,7 @@ onMounted(async () => {
             </label>
             <label class="manager-field">
               <span>{{ t.mgrVehicleNo }}</span>
-              <input v-model="vehicleNo" type="text" :placeholder="t.tcTrainPlaceholder" required />
+              <TrainNoPicker :committed-train-no="vehicleNo" :placeholder="t.tcTrainPlaceholder" @picked="onTrainPicked" @cleared="onTrainCleared" />
             </label>
             <label class="manager-field">
               <span>{{ t.tcTrainModel }}</span>

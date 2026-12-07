@@ -9,6 +9,8 @@ import TopBrandBar from '@/components/layout/TopBrandBar.vue'
 import TaskUploadSlot from '@/components/task/TaskUploadSlot.vue'
 import type { SlotUploadStatus } from '@/components/task/TaskUploadSlot.vue'
 import { fetchGuidanceTasks, fetchHomeConfig, fetchTaskStatus, fetchTaskDetail, postTaskStatus, postTaskSubmit, postTaskDraft, postTaskEditRequest, fetchLatestTaskSubmit, type TaskSubmitResponse } from '@/api/tasks'
+import { fetchVehicleConfigurations, fetchVehicleInspections, searchVehicles } from '@/api/vehicles'
+import { ApiError } from '@/api/client'
 import { uploadImage } from '@/api/upload'
 import type { UploadResult } from '@/api/upload'
 import type {
@@ -29,7 +31,6 @@ import { formatMaintLabel, normalizeMaint } from '@/utils/maint'
 import {
   type GuidanceDocV1,
   type GuidanceEquipmentFieldKey,
-  deriveTrainModelFromTrainNo,
   getGuidanceEquipmentFlags,
   getTemplateRows,
   isGuidanceDataSyncRow,
@@ -38,6 +39,13 @@ import {
   selectTemplateKey,
 } from '@/utils/guidance-template'
 import { normalizeMileageKmInput, sanitizeMileageKmDigits } from '@/utils/mileageKm'
+import {
+  CACHE_VERSION,
+  decideDraftRestore,
+  equipmentForSubmit,
+  matchUniqueConfiguration,
+  snapshotOf,
+} from '@/utils/vehicleArchive.js'
 import {
   MAX_EXTRA_PHOTOS_PER_SLOT,
   buildCompactUploadSlotMoves,
@@ -191,7 +199,23 @@ const basicTrainNo = computed(() => {
   if (fromDetail) return fromDetail
   return displayField(String(route.query.trainNo || route.query.vehicleNo || '').trim())
 })
+const archiveMatch = ref<'unknown' | 'matched' | 'unmatched' | 'denied' | 'failed'>('unknown')
+const archiveModel = ref('')
+const archiveConfigs = ref<Array<{ equipment_type?: string; pn?: string | null; sn?: string | null; is_current?: boolean }>>([])
+const referenceRowIds = ref<Set<string>>(new Set())
+const serverBaseline = ref<ReturnType<typeof snapshotOf> | null>(null)
+const draftPrompt = ref<'' | 'ask-conflict' | 'ask-legacy'>('')
+const pendingLocalDraft = ref<Record<string, unknown> | null>(null)
+const historyOpen = ref(false)
+const historyLoadedFor = ref('')
+const historyState = ref<'idle' | 'loading' | 'ready' | 'denied' | 'fail'>('idle')
+const historyKnown = ref<Array<Record<string, unknown>>>([])
+const historyUnknown = ref<Array<Record<string, unknown>>>([])
+const historyKnownNote = ref('')
+const historyUnknownNote = ref('')
+
 const basicTrainModel = computed(() => {
+  if (archiveMatch.value === 'matched' && archiveModel.value) return archiveModel.value
   const explicit = String(
     taskDetail.value?.trainModel
       || (taskDetail.value as { vehicleModel?: string } | null)?.vehicleModel
@@ -199,9 +223,8 @@ const basicTrainModel = computed(() => {
       || route.query.model
       || '',
   ).trim()
-  if (explicit) return explicit.toUpperCase()
-  const token = deriveTrainModelFromTrainNo(basicTrainNo.value === EMPTY_FIELD ? '' : basicTrainNo.value)
-  return displayField(token)
+  if (explicit) return explicit
+  return EMPTY_FIELD
 })
 const trainNoForTemplate = computed(() => {
   // 模板选择优先用完整车号（可识别 FXD1B 等 8 轴型号）
@@ -366,6 +389,11 @@ function setEquipmentValue(rowId: string, key: GuidanceEquipmentFieldKey, raw: s
   if (mat.trim()) cleaned.materialNumber = mat
   if (ser.trim()) cleaned.serialNumber = ser
   if (date.trim()) cleaned.overhaulOrManufactureDate = date.trim()
+  if (key === 'materialNumber' || key === 'serialNumber') {
+    const nextPending = new Set(referenceRowIds.value)
+    nextPending.delete(rowId)
+    referenceRowIds.value = nextPending
+  }
   const map = { ...equipmentRecords.value }
   if (Object.keys(cleaned).length) map[rowId] = cleaned
   else delete map[rowId]
@@ -393,14 +421,22 @@ function normalizeEquipmentRecord(raw: unknown): EquipmentRecord | null {
 }
 
 function buildEquipmentSubmitMap(records: Record<string, EquipmentRecord>) {
-  const out: Record<string, EquipmentRecord> = {}
-  Object.entries(records || {}).forEach(([rowId, item]) => {
-    const key = String(rowId || '').trim()
-    const rec = normalizeEquipmentRecord(item)
-    if (!key || !rec) return
-    out[key] = rec
-  })
-  return out
+  return equipmentForSubmit(records, [...referenceRowIds.value]) as Record<string, EquipmentRecord>
+}
+
+function confirmReference(rowId: string) {
+  const next = new Set(referenceRowIds.value)
+  next.delete(rowId)
+  referenceRowIds.value = next
+  persistTaskListCache()
+}
+
+function rowArchiveHint(row: GuidanceRow): string {
+  if (referenceRowIds.value.has(row.id)) return '参考值、待现场核对'
+  if (archiveMatch.value !== 'matched') return ''
+  const hit = matchUniqueConfiguration(`${row.description || ''}\n${row.imageNaming || ''}`, archiveConfigs.value)
+  if (hit.kind === 'ambiguous') return '档案无法唯一对应，请现场填写'
+  return ''
 }
 
 function equipmentFieldLabel(key: GuidanceEquipmentFieldKey): string {
@@ -795,6 +831,10 @@ function missingEquipmentFieldsOf(row: GuidanceRow): GuidanceEquipmentFieldKey[]
   if (rowIssueStatus(row.id) === 'no_equipment') return []
   const flags = equipmentFlagsOf(row)
   const missing: GuidanceEquipmentFieldKey[] = []
+  if (referenceRowIds.value.has(row.id)) {
+    if (flags.materialNumber) missing.push('materialNumber')
+    if (flags.serialNumber) missing.push('serialNumber')
+  }
   if (flags.materialNumber && !equipmentValue(row.id, 'materialNumber').trim()) {
     missing.push('materialNumber')
   }
@@ -1597,23 +1637,29 @@ function readTaskListCache() {
   try {
     const raw = sessionStorage.getItem(taskListCacheKey())
     if (!raw) return null
-    return JSON.parse(raw) as {
-      uploadRecords?: Record<string, { url: string; capture?: UploadResult['capture']; displayName?: string }>
-      issueRecords?: Record<string, InspectionRecord>
-      equipmentRecords?: Record<string, EquipmentRecord>
-      currentTaskStatus?: 'todo' | 'doing' | 'done' | 'rejected'
-      taskRejected?: boolean
-      maintType?: string
-      mileageKm?: string
-    }
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null
   } catch {
     return null
   }
 }
 
+function currentWorkSnapshot() {
+  return snapshotOf({
+    mileageKm: mileageKmInput.value,
+    equipment: equipmentRecords.value,
+    issues: issueRecords.value,
+    uploads: uploadRecords.value,
+  })
+}
+
 function persistTaskListCache() {
   try {
     sessionStorage.setItem(taskListCacheKey(), JSON.stringify({
+      version: CACHE_VERSION,
+      trainNo: basicTrainNo.value === EMPTY_FIELD ? '' : basicTrainNo.value,
+      baseline: serverBaseline.value,
+      referenceRowIds: [...referenceRowIds.value],
       uploadRecords: uploadRecords.value,
       issueRecords: issueRecords.value,
       equipmentRecords: equipmentRecords.value,
@@ -1641,6 +1687,133 @@ function applyMaintFromQueryOrDetail(raw: unknown) {
   if (compact === 'c1c3' || compact === 'c4c6') maintType.value = compact
 }
 
+function applyLocalDraft(local: Record<string, unknown>) {
+  mileageKmInput.value = String(local.mileageKm || '')
+  equipmentRecords.value = (local.equipment && typeof local.equipment === 'object'
+    ? local.equipment
+    : {}) as Record<string, EquipmentRecord>
+  const issues = local.issues && typeof local.issues === 'object' ? local.issues as Record<string, InspectionRecord> : {}
+  issueRecords.value = issues
+  uploadRecords.value = (local.uploads && typeof local.uploads === 'object'
+    ? local.uploads
+    : {}) as typeof uploadRecords.value
+  referenceRowIds.value = new Set(Array.isArray(local.referenceRowIds) ? local.referenceRowIds.map((item) => String(item || '')) : [])
+  if (local.maintType) applyMaintFromQueryOrDetail(local.maintType)
+}
+
+function applyConfigReference() {
+  if (archiveMatch.value !== 'matched') return
+  const pending = new Set(referenceRowIds.value)
+  const next = { ...equipmentRecords.value }
+  guidanceRows.value.forEach((row) => {
+    if (!rowNeedsEquipmentInputs(row)) return
+    const current = next[row.id]
+    const pn = String(current?.materialNumber || '').trim()
+    const sn = String(current?.serialNumber || '').trim()
+    if (pn || sn) return
+    const hit = matchUniqueConfiguration(`${row.description || ''}\n${row.imageNaming || ''}`, archiveConfigs.value)
+    if (hit.kind !== 'unique') return
+    next[row.id] = {
+      ...(current || {}),
+      ...(hit.pn ? { materialNumber: hit.pn } : {}),
+      ...(hit.sn ? { serialNumber: hit.sn } : {}),
+    }
+    pending.add(row.id)
+  })
+  equipmentRecords.value = next
+  referenceRowIds.value = pending
+}
+
+function settleDraft(cached: Record<string, unknown> | null) {
+  serverBaseline.value = currentWorkSnapshot()
+  const trainNo = basicTrainNo.value === EMPTY_FIELD ? '' : basicTrainNo.value
+  const decision = decideDraftRestore(cached, serverBaseline.value, trainNo)
+  draftPrompt.value = ''
+  pendingLocalDraft.value = null
+  if (decision.action === 'restore' && decision.local) {
+    applyLocalDraft(decision.local)
+    toast(lang.value === 'zh' ? '已恢复未提交的本地修改' : 'Restored unsubmitted local changes', 'info')
+    return
+  }
+  if ((decision.action === 'ask-conflict' || decision.action === 'ask-legacy') && decision.local) {
+    draftPrompt.value = decision.action
+    pendingLocalDraft.value = decision.local
+  }
+}
+
+function useLocalDraft() {
+  if (!pendingLocalDraft.value) return
+  applyLocalDraft(pendingLocalDraft.value)
+  draftPrompt.value = ''
+  pendingLocalDraft.value = null
+  applyConfigReference()
+  persistTaskListCache()
+}
+
+function discardLocalDraft() {
+  draftPrompt.value = ''
+  pendingLocalDraft.value = null
+  applyConfigReference()
+  persistTaskListCache()
+}
+
+async function loadArchiveForCurrentTrain(hydrateToken: number) {
+  const trainNo = basicTrainNo.value === EMPTY_FIELD ? '' : basicTrainNo.value
+  archiveMatch.value = 'unknown'
+  archiveModel.value = ''
+  archiveConfigs.value = []
+  historyOpen.value = false
+  historyLoadedFor.value = ''
+  historyState.value = 'idle'
+  if (!trainNo) return
+  try {
+    const listed = await searchVehicles({ trainNo, page: 1, limit: 5 })
+    if (hydrateToken !== hydrateGeneration) return
+    const row = (listed.rows || []).find((item) => String(item.train_no || '') === trainNo)
+    if (!row) {
+      archiveMatch.value = 'unmatched'
+      return
+    }
+    archiveMatch.value = 'matched'
+    archiveModel.value = String(row.train_model || '')
+    const configs = await fetchVehicleConfigurations(trainNo)
+    if (hydrateToken !== hydrateGeneration) return
+    archiveConfigs.value = Array.isArray(configs.rows) ? configs.rows : []
+    if (!draftPrompt.value) applyConfigReference()
+    persistTaskListCache()
+  } catch (err) {
+    if (hydrateToken !== hydrateGeneration) return
+    archiveMatch.value = err instanceof ApiError && err.status === 403 ? 'denied' : 'failed'
+  }
+}
+
+async function toggleHistory() {
+  historyOpen.value = !historyOpen.value
+  if (!historyOpen.value) return
+  const trainNo = basicTrainNo.value === EMPTY_FIELD ? '' : basicTrainNo.value
+  if (!trainNo || historyLoadedFor.value === trainNo) return
+  historyState.value = 'loading'
+  const token = hydrateGeneration
+  try {
+    const [known, unknown] = await Promise.all([
+      fetchVehicleInspections(trainNo, 'known', 1, 10),
+      fetchVehicleInspections(trainNo, 'unknown', 1, 10),
+    ])
+    if (token !== hydrateGeneration) return
+    historyKnown.value = known.rows || []
+    historyUnknown.value = unknown.rows || []
+    historyKnownNote.value = String(known.orderingNote || '')
+    historyUnknownNote.value = String(unknown.orderingNote || '')
+    historyLoadedFor.value = trainNo
+    historyState.value = 'ready'
+  } catch (err) {
+    if (token !== hydrateGeneration) return
+    historyKnown.value = []
+    historyUnknown.value = []
+    historyState.value = err instanceof ApiError && err.status === 403 ? 'denied' : 'fail'
+  }
+}
+
 async function hydrateTaskPage() {
   applyMaintFromQueryOrDetail(route.query.maint)
 
@@ -1649,6 +1822,12 @@ async function hydrateTaskPage() {
   uploadRecords.value = {}
   issueRecords.value = {}
   equipmentRecords.value = {}
+  referenceRowIds.value = new Set()
+  draftPrompt.value = ''
+  pendingLocalDraft.value = null
+  archiveMatch.value = 'unknown'
+  archiveModel.value = ''
+  archiveConfigs.value = []
   preparedUploads.value = {}
   pendingRetrySources.value = {}
   addPhotoPickerTarget.value = null
@@ -1660,36 +1839,6 @@ async function hydrateTaskPage() {
   const hydrateToken = hydrateGeneration
 
   const cached = readTaskListCache()
-  if (cached) {
-    if (cached.uploadRecords && typeof cached.uploadRecords === 'object') {
-      uploadRecords.value = cached.uploadRecords
-    }
-    if (cached.issueRecords && typeof cached.issueRecords === 'object') {
-      const next: Record<string, InspectionRecord> = {}
-      Object.entries(cached.issueRecords).forEach(([rowId, item]) => {
-        const rec = normalizeIssueRecord(item)
-        if (rec) next[rowId] = rec
-      })
-      issueRecords.value = next
-    }
-    if (cached.equipmentRecords && typeof cached.equipmentRecords === 'object') {
-      const nextEq: Record<string, EquipmentRecord> = {}
-      Object.entries(cached.equipmentRecords).forEach(([rowId, item]) => {
-        const rec = normalizeEquipmentRecord(item)
-        if (rec) nextEq[rowId] = rec
-      })
-      equipmentRecords.value = nextEq
-    }
-    if (cached.currentTaskStatus === 'todo' || cached.currentTaskStatus === 'doing' || cached.currentTaskStatus === 'done' || cached.currentTaskStatus === 'rejected') {
-      currentTaskStatus.value = cached.currentTaskStatus
-    } else if (cached.taskRejected) {
-      currentTaskStatus.value = 'rejected'
-    }
-    if (cached.maintType) applyMaintFromQueryOrDetail(cached.maintType)
-    if (cached.mileageKm != null && String(cached.mileageKm).trim()) {
-      mileageKmInput.value = String(cached.mileageKm).trim()
-    }
-  }
 
   if (hydrateToken !== hydrateGeneration) return
 
@@ -1758,28 +1907,29 @@ async function hydrateTaskPage() {
         })
         uploadRecords.value = nextUploads
         const issues = latest.issues && typeof latest.issues === 'object' ? latest.issues : {}
-        const mergedIssues = { ...issueRecords.value }
+        const nextIssues: Record<string, InspectionRecord> = {}
         Object.entries(issues).forEach(([rowId, item]) => {
           const rec = normalizeIssueRecord(item)
-          if (!rec) return
-          mergedIssues[rowId] = mergeIssueRecordPreferringSeverity(mergedIssues[rowId], rec)
+          if (rec) nextIssues[rowId] = rec
         })
-        issueRecords.value = mergedIssues
+        issueRecords.value = nextIssues
         const equipment = latest.equipment && typeof latest.equipment === 'object' ? latest.equipment : {}
-        const mergedEquipment = { ...equipmentRecords.value }
+        const nextEquipment: Record<string, EquipmentRecord> = {}
         Object.entries(equipment).forEach(([rowId, item]) => {
           const rec = normalizeEquipmentRecord(item)
-          if (!rec) return
-          mergedEquipment[rowId] = { ...mergedEquipment[rowId], ...rec }
+          if (rec) nextEquipment[rowId] = rec
         })
-        equipmentRecords.value = mergedEquipment
-        persistTaskListCache()
+        equipmentRecords.value = nextEquipment
       }
     } catch {
       // ignore: keep page usable even when no historical draft available
     }
   }
 
+  if (hydrateToken !== hydrateGeneration) return
+  settleDraft(cached)
+  if (!draftPrompt.value) applyConfigReference()
+  await loadArchiveForCurrentTrain(hydrateToken)
   if (hydrateToken !== hydrateGeneration) return
 
   const nextStatus: Record<string, SlotUploadStatus> = { ...slotUploadStatus.value }
@@ -2386,19 +2536,79 @@ function notifyReportStatus(report: TaskSubmitResponse['report']) {
   }
 }
 
+async function reloadSubmittedSnapshot() {
+  if (!mainTaskId.value) return
+  const detailData = await fetchTaskDetail(mainTaskId.value)
+  if (detailData?.task) {
+    taskDetail.value = detailData.task
+    mileageKmInput.value = ''
+    applyMileageFromDetail(detailData.task)
+    if (
+      detailData.task.status === 'todo'
+      || detailData.task.status === 'doing'
+      || detailData.task.status === 'done'
+      || detailData.task.status === 'rejected'
+    ) {
+      currentTaskStatus.value = detailData.task.status
+    }
+  }
+  const latest = await fetchLatestTaskSubmit(mainTaskId.value)
+  uploadRecords.value = {}
+  issueRecords.value = {}
+  equipmentRecords.value = {}
+  referenceRowIds.value = new Set()
+  if (latest && latest.found) {
+    const uploads = latest.uploads && typeof latest.uploads === 'object' ? latest.uploads : {}
+    const nextUploads: typeof uploadRecords.value = {}
+    Object.entries(uploads).forEach(([slot, item]) => {
+      const url = String((item as { url?: string })?.url || '').trim()
+      if (!url) return
+      const displayName = String((item as { displayName?: string })?.displayName || '').trim()
+      nextUploads[slot] = {
+        url,
+        capture: (item as { capture?: UploadResult['capture'] })?.capture,
+        ...(displayName ? { displayName } : {}),
+      }
+    })
+    uploadRecords.value = nextUploads
+    const issues = latest.issues && typeof latest.issues === 'object' ? latest.issues : {}
+    const nextIssues: Record<string, InspectionRecord> = {}
+    Object.entries(issues).forEach(([rowId, item]) => {
+      const rec = normalizeIssueRecord(item)
+      if (rec) nextIssues[rowId] = rec
+    })
+    issueRecords.value = nextIssues
+    const equipment = latest.equipment && typeof latest.equipment === 'object' ? latest.equipment : {}
+    const nextEquipment: Record<string, EquipmentRecord> = {}
+    Object.entries(equipment).forEach(([rowId, item]) => {
+      const rec = normalizeEquipmentRecord(item)
+      if (rec) nextEquipment[rowId] = rec
+    })
+    equipmentRecords.value = nextEquipment
+  }
+  historyLoadedFor.value = ''
+  historyOpen.value = false
+  serverBaseline.value = currentWorkSnapshot()
+}
+
 async function finalizeSubmit(submitResp: TaskSubmitResponse) {
+  clearTaskListCache()
+  referenceRowIds.value = new Set()
+  draftPrompt.value = ''
+  pendingLocalDraft.value = null
   const doneUpdated = await setTaskStatus('done')
   if (!doneUpdated) {
     toast('Submit succeeded, but Done status sync failed', 'warn')
-    return
+  } else {
+    currentTaskStatus.value = 'done'
   }
-  currentTaskStatus.value = 'done'
-  clearTaskListCache()
-  toast(t.value.submitted, 'success')
-  notifyReportStatus(submitResp.report)
-  await wait(900)
-  homeRefreshStamp.value = Date.now()
-  router.push({ path: '/', query: { refresh: String(homeRefreshStamp.value) } })
+  try {
+    await reloadSubmittedSnapshot()
+    toast(t.value.submitted, 'success')
+    notifyReportStatus(submitResp.report)
+  } catch {
+    toast('已保存，最新数据加载失败，请重试', 'warn')
+  }
 }
 
 /** 提交前公共校验；通过返回 true。 */
@@ -2614,6 +2824,15 @@ onUnmounted(() => {
         <dl class="tl-basic">
           <div class="tl-basic__row"><dt>{{ t.train }}</dt><dd><input class="tl-readonly" :value="basicTrainNo" readonly /></dd></div>
           <div class="tl-basic__row"><dt>{{ t.trainModel }}</dt><dd><input class="tl-readonly" :value="basicTrainModel" readonly /></dd></div>
+          <p v-if="archiveMatch === 'unmatched'" class="tl-upload-optional-hint">未匹配车辆档案</p>
+          <p v-else-if="archiveMatch === 'denied'" class="tl-upload-optional-hint">没有权限读取车辆档案</p>
+          <p v-else-if="archiveMatch === 'failed'" class="tl-upload-optional-hint">车辆档案加载失败</p>
+          <p v-else-if="archiveMatch === 'matched' && archiveConfigs.length === 0" class="tl-upload-optional-hint">未提供当前配置</p>
+          <div v-if="draftPrompt" class="tl-upload-optional-hint">
+            <p>{{ draftPrompt === 'ask-legacy' ? '本地草稿无法确认是否仍与服务器一致。' : '服务器数据已变化，未合并本地草稿。' }}</p>
+            <button type="button" @click="useLocalDraft">使用本地修改</button>
+            <button type="button" @click="discardLocalDraft">使用服务器数据</button>
+          </div>
           <div class="tl-basic__row"><dt>{{ t.depot }}</dt><dd><input class="tl-readonly" :value="basicServiceLocation" readonly /></dd></div>
           <div class="tl-basic__row"><dt>{{ t.maint }}</dt><dd><input class="tl-readonly" :value="basicMaintLabel" readonly /></dd></div>
           <div class="tl-basic__row"><dt>{{ t.deadline }}</dt><dd><input class="tl-readonly" :value="basicDeadline" readonly /></dd></div>
@@ -2642,6 +2861,28 @@ onUnmounted(() => {
           <div class="tl-basic__row"><dt>{{ t.employee }}</dt><dd><input class="tl-readonly" :value="basicEmployeeId" readonly /></dd></div>
           <div class="tl-basic__row"><dt>{{ t.taskid }}</dt><dd><input class="tl-readonly" :value="basicTaskId" readonly /></dd></div>
         </dl>
+        <button type="button" class="tl-upload-add-more" @click="toggleHistory">
+          {{ historyOpen ? '收起检查历史' : '检查历史' }}
+        </button>
+        <div v-if="historyOpen" class="tl-upload-optional-hint">
+          <p v-if="historyState === 'loading'">正在读取检查历史</p>
+          <p v-else-if="historyState === 'denied'">没有权限查看检查历史</p>
+          <p v-else-if="historyState === 'fail'">检查历史加载失败</p>
+          <template v-else-if="historyState === 'ready'">
+            <p>已记录完成日期的检查</p>
+            <p v-if="historyKnownNote">{{ historyKnownNote }}</p>
+            <p v-if="!historyKnown.length">没有已记录完成日期的检查</p>
+            <p v-for="row in historyKnown" :key="String(row.id)">
+              {{ row.task_no }} · 里程 {{ row.mileage_km == null ? '未记录' : row.mileage_km }} · {{ row.completed_at || '完成日期尚未记录' }}
+            </p>
+            <p>完成日期尚未记录的检查</p>
+            <p v-if="historyUnknownNote">{{ historyUnknownNote }}</p>
+            <p v-if="!historyUnknown.length">没有完成日期未知的检查</p>
+            <p v-for="row in historyUnknown" :key="'u-' + String(row.id)">
+              {{ row.task_no }} · {{ row.status }} · 里程 {{ row.mileage_km == null ? '未记录' : row.mileage_km }} · 完成日期尚未记录
+            </p>
+          </template>
+        </div>
       </section>
 
       <section class="tl-card tl-card--subtasks">
@@ -2736,6 +2977,13 @@ onUnmounted(() => {
                   v-if="rowNeedsEquipmentInputs(row)"
                   class="tl-equipment-fields tl-equipment-fields--card"
                 >
+                  <p v-if="rowArchiveHint(row)" class="tl-upload-optional-hint">{{ rowArchiveHint(row) }}</p>
+                  <button
+                    v-if="referenceRowIds.has(row.id) && canEditWork"
+                    type="button"
+                    class="tl-upload-add-more"
+                    @click="confirmReference(row.id)"
+                  >确认为现场核对结果</button>
                   <div class="tl-equipment-fields__pair">
                     <label
                       v-if="equipmentFlagsOf(row).materialNumber"
@@ -2878,6 +3126,7 @@ onUnmounted(() => {
 
                 <div class="tl-issue-wrap tl-issue-wrap--card">
                       <div v-if="issueNotePreview(row.id)" class="tl-issue-note">{{ issueNotePreview(row.id) }}</div>
+                      <p v-else class="tl-upload-optional-hint">未填写备注</p>
                       <button
                         type="button"
                         class="tl-issue-btn"

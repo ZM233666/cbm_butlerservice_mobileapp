@@ -48,7 +48,7 @@ function upstreamHttpStatus(res, payload) {
   return 502;
 }
 
-async function fetchDjangoJson(pathUrl, { token, method = "GET", body } = {}) {
+async function fetchDjangoEnvelope(pathUrl, { token, method = "GET", body } = {}) {
   const upstream = `${remoteApiBase()}${pathUrl}`;
   const init = {
     method,
@@ -71,10 +71,15 @@ async function fetchDjangoJson(pathUrl, { token, method = "GET", body } = {}) {
         err.payload = payload;
         throw err;
       }
-      return payload.data;
+      return payload;
     },
     { attempts: upstreamFetchAttempts() },
   );
+}
+
+async function fetchDjangoJson(pathUrl, options) {
+  const payload = await fetchDjangoEnvelope(pathUrl, options);
+  return payload.data;
 }
 
 function buildSlotSeqMap(projectRoot, maint, modelOrTrainNo) {
@@ -309,6 +314,7 @@ function isTaskDataFromDb() {
 module.exports = {
   isTaskDataFromDb,
   fetchDjangoJson,
+  fetchDjangoEnvelope,
   fetchHomeConfigFromDb,
   fetchTaskStatusFromDb,
   fetchTaskDetailFromDb,

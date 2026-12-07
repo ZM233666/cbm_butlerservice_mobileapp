@@ -38,6 +38,14 @@ const {
   postWorkOrderDispatchToDb,
 } = require("./services/django-task");
 const {
+  fetchVehicleListFromDb,
+  fetchVehicleDetailFromDb,
+  fetchVehicleConfigurationsFromDb,
+  fetchVehicleInspectionsFromDb,
+  fetchVehicleInspectionDetailFromDb,
+} = require("./services/django-vehicle");
+const { canReadVehicleArchive } = require("./services/vehicle-access");
+const {
   normalizeAssignmentsStore,
   buildManagerDashboard,
 } = require("./services/manager-dashboard");
@@ -1153,6 +1161,12 @@ function resolveTaskEmployeeId(req) {
   return queryId || actorId;
 }
 
+function rejectVehicleRead(req, res) {
+  if (canReadVehicleArchive(req.authUser)) return false;
+  res.status(403).json({ ok: false, error: "forbidden" });
+  return true;
+}
+
 function assertEmployeeAccess(req, res, employeeId) {
   const id = String(employeeId || "").trim();
   if (!id) {
@@ -1250,6 +1264,77 @@ app.get("/api/tasks/:taskId", async (req, res) => {
       return res.status(404).json({ ok: false, error: "task_not_found" });
     }
     return respondTaskDbUpstreamError(res, err, "Django task-detail");
+  }
+});
+
+app.get("/api/vehicles", async (req, res) => {
+  if (!assertTaskDbConfigured(res)) return;
+  if (rejectVehicleRead(req, res)) return;
+  try {
+    const data = await fetchVehicleListFromDb(
+      {
+        trainNo: req.query.train_no || req.query.trainNo,
+        trainNoPrefix: req.query.train_no_prefix || req.query.trainNoPrefix,
+        page: req.query.page,
+        limit: req.query.limit,
+      },
+      authFromRequest(req),
+    );
+    return res.json({ ok: true, ...data });
+  } catch (err) {
+    return respondTaskDbUpstreamError(res, err, "Django vehicles");
+  }
+});
+
+app.get("/api/vehicles/:trainNo/configurations", async (req, res) => {
+  if (!assertTaskDbConfigured(res)) return;
+  if (rejectVehicleRead(req, res)) return;
+  try {
+    const rows = await fetchVehicleConfigurationsFromDb(req.params.trainNo, authFromRequest(req));
+    return res.json({ ok: true, rows });
+  } catch (err) {
+    return respondTaskDbUpstreamError(res, err, "Django vehicle configurations");
+  }
+});
+
+app.get("/api/vehicles/:trainNo/inspections/:taskId", async (req, res) => {
+  if (!assertTaskDbConfigured(res)) return;
+  if (rejectVehicleRead(req, res)) return;
+  try {
+    const data = await fetchVehicleInspectionDetailFromDb(
+      req.params.trainNo,
+      req.params.taskId,
+      authFromRequest(req),
+    );
+    return res.json({ ok: true, inspection: data });
+  } catch (err) {
+    return respondTaskDbUpstreamError(res, err, "Django vehicle inspection");
+  }
+});
+
+app.get("/api/vehicles/:trainNo/inspections", async (req, res) => {
+  if (!assertTaskDbConfigured(res)) return;
+  if (rejectVehicleRead(req, res)) return;
+  try {
+    const data = await fetchVehicleInspectionsFromDb(
+      req.params.trainNo,
+      { group: req.query.group, page: req.query.page, limit: req.query.limit },
+      authFromRequest(req),
+    );
+    return res.json({ ok: true, ...data });
+  } catch (err) {
+    return respondTaskDbUpstreamError(res, err, "Django vehicle inspections");
+  }
+});
+
+app.get("/api/vehicles/:trainNo", async (req, res) => {
+  if (!assertTaskDbConfigured(res)) return;
+  if (rejectVehicleRead(req, res)) return;
+  try {
+    const vehicle = await fetchVehicleDetailFromDb(req.params.trainNo, authFromRequest(req));
+    return res.json({ ok: true, vehicle });
+  } catch (err) {
+    return respondTaskDbUpstreamError(res, err, "Django vehicle detail");
   }
 });
 

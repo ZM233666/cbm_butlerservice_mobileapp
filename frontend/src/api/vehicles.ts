@@ -1,0 +1,70 @@
+import { apiGet } from './client'
+
+export interface VehicleListRow {
+  train_no: string
+  train_model: string
+  loco_no?: string
+  section_no?: string | null
+  group_name?: string | null
+  bureau_name?: string | null
+  depot_name?: string | null
+}
+
+export interface VehicleListResult {
+  ok: boolean
+  page?: number
+  limit?: number
+  total?: number
+  rows: VehicleListRow[]
+}
+
+export interface VehicleConfigurationRow {
+  id?: number
+  equipment_type: string
+  position_code?: string
+  pn?: string | null
+  sn?: string | null
+  is_current?: boolean
+  observed_at?: string
+  installed_on?: string | null
+}
+
+export function searchVehicles(params: {
+  trainNo?: string
+  trainNoPrefix?: string
+  page?: number
+  limit?: number
+}): Promise<VehicleListResult> {
+  const query: Record<string, string> = {}
+  const trainNo = String(params.trainNo || '').trim()
+  const prefix = String(params.trainNoPrefix || '').trim()
+  if (trainNo) query.train_no = trainNo
+  else if (prefix) query.train_no_prefix = prefix
+  if (params.page) query.page = String(params.page)
+  if (params.limit) query.limit = String(params.limit)
+  return apiGet<VehicleListResult>('/api/vehicles', query, { quiet: true })
+}
+
+export function fetchVehicleConfigurations(trainNo: string): Promise<{ ok: boolean; rows: VehicleConfigurationRow[] }> {
+  const id = String(trainNo || '').trim()
+  return apiGet(`/api/vehicles/${encodeURIComponent(id)}/configurations`, undefined, { quiet: true })
+}
+
+export function fetchVehicleInspections(
+  trainNo: string,
+  group: 'known' | 'unknown',
+  page = 1,
+  limit = 10,
+): Promise<{
+  ok: boolean
+  total?: number
+  group?: string
+  orderingNote?: string
+  rows: Array<Record<string, unknown>>
+}> {
+  return apiGet(`/api/vehicles/${encodeURIComponent(trainNo)}/inspections`, {
+    group,
+    page: String(page),
+    limit: String(limit),
+  }, { quiet: true })
+}

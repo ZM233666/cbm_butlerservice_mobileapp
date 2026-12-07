@@ -760,14 +760,8 @@ async function resolveDjangoAuthUserOnce(token) {
           email: String(profile.email || "").trim(),
           department: String(profile.department || "").trim(),
           region: String(profile.region || "").trim(),
-          // H5 profile 若因映射偏严落成 fse，但 user_info 已判定为 manager，保留 manager，避免前端进经理页却 403
-          role: (() => {
-            const fromProfile = String(profile.role || "").trim().toLowerCase();
-            const fromIdentity = String(identity.role || "").trim().toLowerCase();
-            if (isManagerRole(fromProfile)) return fromProfile;
-            if (isManagerRole(fromIdentity)) return fromIdentity === "manager" ? "manager" : fromIdentity;
-            return fromProfile || fromIdentity || "fse";
-          })(),
+          // 只采用 Django 档案里的明确角色。不用登录角色名称把结果抬成经理，也不把空角色当成工程师。
+          role: String(profile.role || "").trim().toLowerCase(),
           roleDisplayName: String(profile.roleDisplayName || "").trim() || undefined,
           specialWorkCertificates: Array.isArray(profile.specialWorkCertificates)
             ? profile.specialWorkCertificates

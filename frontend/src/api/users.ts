@@ -1,7 +1,14 @@
 import { apiGet, apiGetPublic, apiPost, apiPostForm, apiPostPublic } from './client'
 import type { User } from '@/types/user'
 import type { UserCertificate } from '@/types/user'
-import { ROLE_FS_DIRECTOR, ROLE_FS_MANAGER, ROLE_RS_MANAGER, roleNameImpliesManager } from '@/types/user'
+import {
+  ROLE_EXTERNAL_CONTRACTOR,
+  ROLE_FS_DIRECTOR,
+  ROLE_FS_MANAGER,
+  ROLE_FSE,
+  ROLE_RS_MANAGER,
+  type UserRole,
+} from '@/types/user'
 import { md5 } from '@/utils/md5'
 
 export interface LoginPayload {
@@ -39,47 +46,47 @@ export interface UserInfoData {
   [k: string]: unknown
 }
 
+const ROLE_BY_KEY: Record<string, UserRole> = {
+  se: ROLE_FSE,
+  fse: ROLE_FSE,
+  sfset4: ROLE_FSE,
+  jfse: ROLE_FSE,
+  fset3: ROLE_FSE,
+  sfse: ROLE_FSE,
+  sfset3: ROLE_FSE,
+  sse: ROLE_FSE,
+  st: ROLE_FSE,
+  fst: ROLE_FSE,
+  ext: ROLE_EXTERNAL_CONTRACTOR,
+  externalcontractor: ROLE_EXTERNAL_CONTRACTOR,
+  contractor: ROLE_EXTERNAL_CONTRACTOR,
+  third_party: ROLE_EXTERNAL_CONTRACTOR,
+  drfsm: ROLE_FS_MANAGER,
+  rfsm: ROLE_FS_MANAGER,
+  fsmbdm: ROLE_FS_MANAGER,
+  fsm: ROLE_FS_MANAGER,
+  fsse: ROLE_RS_MANAGER,
+  fstm: ROLE_RS_MANAGER,
+  admin: ROLE_FS_DIRECTOR,
+  fsd: ROLE_FS_DIRECTOR,
+}
+
+const ROLE_RANK: UserRole[] = [
+  ROLE_FS_DIRECTOR,
+  ROLE_FS_MANAGER,
+  ROLE_RS_MANAGER,
+  ROLE_EXTERNAL_CONTRACTOR,
+  ROLE_FSE,
+]
+
 function mapRoleFromUserInfo(info: UserInfoData): User['role'] | undefined {
-  const ri = info?.role_info?.[0]
-  const roleKey = String(ri?.key || '').trim().toLowerCase()
-  const roleNameRaw = String(ri?.name || '').trim()
-  const roleName = roleNameRaw.toLowerCase()
-
-  // External contractor（仍按原约定，不进 manager 金页）
-  if (
-    roleKey === 'externalcontractor' ||
-    roleName === 'externalcontractor' ||
-    roleKey === 'contractor' ||
-    roleKey === 'third_party'
-  ) {
-    return 'externalcontractor'
+  const found = new Set<UserRole>()
+  for (const item of info?.role_info || []) {
+    const key = String(item?.key || '').trim().toLowerCase()
+    const mapped = ROLE_BY_KEY[key]
+    if (mapped) found.add(mapped)
   }
-
-  // 金色 manager 页：角色 name 含 manager / director / 管理员，或特例 Support Engineer
-  if (roleNameImpliesManager(roleNameRaw) || roleKey === 'admin' || roleKey === 'superadmin') {
-    // 管理员与总监同权
-    if (
-      roleName.includes('director')
-      || roleKey === 'fsd'
-      || roleKey === 'fieldservicedirector'
-      || roleKey === 'admin'
-      || roleKey === 'superadmin'
-      || roleName.includes('管理员')
-    ) {
-      return ROLE_FS_DIRECTOR
-    }
-    if (
-      roleName.includes('fieldservicemanager') ||
-      roleKey === 'fsm' ||
-      roleKey === 'fieldservicemanager'
-    ) {
-      return ROLE_FS_MANAGER
-    }
-    return ROLE_RS_MANAGER
-  }
-
-  // Technician / 其余一律按 engineer 白页
-  return 'fse'
+  return ROLE_RANK.find((role) => found.has(role))
 }
 
 
@@ -142,7 +149,6 @@ export async function fetchUserInfo(username: string) {
   const displayName = String(data.name || '').trim()
   const email = data.email == null ? '' : String(data.email).trim()
   const deptName = String(data.dept_info?.dept_name || '').trim()
-  // 角色：name 含 manager/director，或特例 Support Engineer → manager；Technician → engineer
   const role = mapRoleFromUserInfo(data)
 
   const roleDisplayName = String(data.role_info?.[0]?.name || '').trim()

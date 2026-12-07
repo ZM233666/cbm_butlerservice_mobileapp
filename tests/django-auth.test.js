@@ -10,19 +10,49 @@ const {
   isRemoteDbSaturationError,
 } = require("../server/services/django-auth");
 
-test("mapDjangoRoleToNode should map by role name containing manager/director", () => {
-  assert.equal(mapDjangoRoleToNode("FSE", "FieldServiceEngineer", false), "fse");
-  assert.equal(mapDjangoRoleToNode("RSM", "RegionalServiceManager", false), "manager");
+test("mapDjangoRoleToNode should authorize only explicit role keys", () => {
+  assert.equal(mapDjangoRoleToNode("FSE", "Regional Manager", false), "fse");
+  assert.equal(mapDjangoRoleToNode("SE", "Support Engineer", false), "fse");
   assert.equal(mapDjangoRoleToNode("FSD", "FieldServiceDirector", false), "manager");
   assert.equal(mapDjangoRoleToNode("FSM", "Field Service Manager", false), "manager");
-  // Support Engineer 特例 → manager；Technician → engineer
-  assert.equal(mapDjangoRoleToNode("SE", "Support Engineer", false), "manager");
-  assert.equal(mapDjangoRoleToNode("supportengineer", "SupportEngineer", false), "manager");
-  assert.equal(mapDjangoRoleToNode("technician", "Technician", false), "fse");
-  assert.equal(mapDjangoRoleToNode("", "Technician", false), "fse");
-  // name 不含 manager/director 时不再因 key/admin/superuser 进入 manager
-  assert.equal(mapDjangoRoleToNode("admin", "管理员", false), "fse");
-  assert.equal(mapDjangoRoleToNode("", "", true), "fse");
+  assert.equal(mapDjangoRoleToNode("admin", "管理员", false), "manager");
+  assert.equal(mapDjangoRoleToNode("NEW-MGR", "Regional Manager", false), "");
+  assert.equal(mapDjangoRoleToNode("supportengineer", "SupportEngineer", false), "");
+  assert.equal(mapDjangoRoleToNode("technician", "Technician", false), "");
+  assert.equal(mapDjangoRoleToNode("RSM", "RegionalServiceManager", false), "");
+  assert.equal(mapDjangoRoleToNode("", "Technician", false), "");
+  assert.equal(mapDjangoRoleToNode("", "", true), "manager");
+});
+
+test("mapDjangoUserInfoToLocalUser should not default unknown roles to fse", () => {
+  const { mapDjangoRoleInfoList } = require("../server/services/django-auth");
+  assert.equal(
+    mapDjangoRoleInfoList(
+      [
+        { key: "clerk", name: "文员", status: true },
+        { key: "FSM", name: "FieldServiceManager", status: false },
+        { key: "FSE", name: "FieldServiceEngineer", status: true },
+      ],
+      false
+    ),
+    "fse"
+  );
+  assert.equal(
+    mapDjangoRoleInfoList(
+      [
+        { key: "FSE", name: "FieldServiceEngineer" },
+        { key: "DRFSM", name: "已改名" },
+      ],
+      false
+    ),
+    "manager"
+  );
+  const unknown = mapDjangoUserInfoToLocalUser({
+    username: "20005303",
+    name: "陈明亮",
+    role_info: [{ key: "NEW-MGR", name: "Regional Manager" }],
+  });
+  assert.equal(unknown.role, "");
 });
 
 test("mapDjangoUserInfoToLocalUser should map django user_info payload", () => {

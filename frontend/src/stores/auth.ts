@@ -9,7 +9,6 @@ import {
   ROLE_LABELS,
   ROLE_RS_MANAGER,
   isValidRole,
-  roleNameImpliesManager,
 } from '@/types/user'
 import { fetchUserInfo, fetchLocalUserProfile } from '@/api/users'
 import { clearRequestCache } from '@/api/requestCache'
@@ -83,7 +82,8 @@ function normalizeUser(input: Partial<User>): User | null {
   // 兼容旧版本本地缓存的角色值
   if (rawRole === 'manager') rawRole = ROLE_RS_MANAGER
   if (rawRole === 'third_party') rawRole = ROLE_EXTERNAL_CONTRACTOR
-  const role: UserRole = isValidRole(rawRole) ? rawRole : ROLE_FSE
+  if (!isValidRole(rawRole)) return null
+  const role: UserRole = rawRole
   const region =
     String(input.region || '').trim() ||
     (role === ROLE_RS_MANAGER || role === ROLE_FS_MANAGER || role === ROLE_FS_DIRECTOR ? 'Suzhou' : 'Shanghai')
@@ -131,12 +131,9 @@ export const useAuthStore = defineStore('auth', () => {
     if (fromApi) return fromApi
     return ROLE_LABELS[i18n.lang][role.value]
   })
-  // 金色 manager 页：以角色 name（roleDisplayName）是否含 manager/director 为准
-  const isManager = computed(() => {
-    const displayName = String(user.value?.roleDisplayName || '').trim()
-    if (displayName) return roleNameImpliesManager(displayName)
-    return role.value === ROLE_RS_MANAGER || role.value === ROLE_FS_MANAGER || role.value === ROLE_FS_DIRECTOR
-  })
+  const isManager = computed(
+    () => role.value === ROLE_RS_MANAGER || role.value === ROLE_FS_MANAGER || role.value === ROLE_FS_DIRECTOR,
+  )
   const isFse = computed(() => !isManager.value && role.value === ROLE_FSE)
   const isThirdParty = computed(() => role.value === ROLE_EXTERNAL_CONTRACTOR)
 

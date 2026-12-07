@@ -1,5 +1,31 @@
 const VALID_NODE_ROLES = new Set(["fse", "manager"]);
 
+// 与 Django EXPLICIT_BUSINESS_ROLE_KEYS 相同的角色键。名称不参与授权。
+const NODE_ROLE_BY_KEY = {
+  se: "fse",
+  fse: "fse",
+  sfset4: "fse",
+  jfse: "fse",
+  fset3: "fse",
+  sfse: "fse",
+  sfset3: "fse",
+  sse: "fse",
+  st: "fse",
+  fst: "fse",
+  ext: "fse",
+  externalcontractor: "fse",
+  contractor: "fse",
+  third_party: "fse",
+  drfsm: "manager",
+  rfsm: "manager",
+  fsmbdm: "manager",
+  fsm: "manager",
+  fsse: "manager",
+  fstm: "manager",
+  admin: "manager",
+  fsd: "manager",
+};
+
 function normalizeText(v) {
   return String(v || "").trim();
 }
@@ -9,38 +35,35 @@ function positiveInt(value, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-function roleNameImpliesManager(roleName) {
-  const name = normalizeText(roleName).toLowerCase();
-  if (!name) return false;
-  const compact = name.replace(/[\s_-]/g, "");
-  if (compact.includes("supportengineer")) return true;
-  return name.includes("manager") || name.includes("director");
+function mapDjangoRoleToNode(roleKey, roleName, isSuperuser) {
+  void roleName;
+  const key = normalizeText(roleKey).toLowerCase();
+  if (NODE_ROLE_BY_KEY[key]) return NODE_ROLE_BY_KEY[key];
+  if (isSuperuser) return "manager";
+  return "";
 }
 
-function mapDjangoRoleToNode(roleKey, roleName, isSuperuser) {
-  const key = normalizeText(roleKey).toLowerCase();
-  const name = normalizeText(roleName).toLowerCase();
-  const compactName = name.replace(/[\s_-]/g, "");
-
-  // 与 H5 一致：manager/director/Support Engineer → manager；Technician 等其余 → engineer
-  if (key === "ext" || name === "externalcontractor" || key === "contractor" || key === "third_party") {
-    return "fse";
+function mapDjangoRoleInfoList(roleInfoList, isSuperuser) {
+  const found = new Set();
+  const list = Array.isArray(roleInfoList) ? roleInfoList : [];
+  for (const info of list) {
+    if (!info || typeof info !== "object") continue;
+    if (info.status === false || info.status === 0 || info.status === "0") continue;
+    const mapped = mapDjangoRoleToNode(info.key, info.name, false);
+    if (mapped) found.add(mapped);
   }
-  if (key === "technician" || compactName === "technician") {
-    return "fse";
-  }
-  if (roleNameImpliesManager(roleName)) return "manager";
-  void isSuperuser;
-  return "fse";
+  if (isSuperuser) found.add("manager");
+  if (found.has("manager")) return "manager";
+  if (found.has("fse")) return "fse";
+  return "";
 }
 
 function mapDjangoUserInfoToLocalUser(data) {
   const src = data && typeof data === "object" ? data : {};
-  const roleInfo = Array.isArray(src.role_info) && src.role_info[0] ? src.role_info[0] : {};
   const employeeId = normalizeText(src.username);
   if (!employeeId) return null;
 
-  const role = mapDjangoRoleToNode(roleInfo.key, roleInfo.name, !!src.is_superuser);
+  const role = mapDjangoRoleInfoList(src.role_info, !!src.is_superuser);
   const displayName = normalizeText(src.name) || employeeId;
   const email = src.email == null ? "" : normalizeText(src.email);
   const deptName = normalizeText(src.dept_info && src.dept_info.dept_name);
@@ -51,7 +74,7 @@ function mapDjangoUserInfoToLocalUser(data) {
     email,
     department: deptName,
     region: deptName,
-    role: VALID_NODE_ROLES.has(role) ? role : "fse",
+    role: VALID_NODE_ROLES.has(role) ? role : "",
   };
 }
 
@@ -430,6 +453,7 @@ function createDjangoUserInfoFetcher(options = {}) {
 module.exports = {
   VALID_NODE_ROLES,
   mapDjangoRoleToNode,
+  mapDjangoRoleInfoList,
   mapDjangoUserInfoToLocalUser,
   mergeIdentityWithLocalProfile,
   isLocalAuthAllowed,

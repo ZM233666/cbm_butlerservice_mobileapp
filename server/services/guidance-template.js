@@ -46,19 +46,28 @@ function deriveTrainModelFromTrainNo(raw) {
   return s.slice(0, 4);
 }
 
+/** 用于从车号切出型号。长的在前，避免 HXD1C 被当成 HXD1、FXD1B 被当成 FXD1。 */
+const MODEL_CODES = [
+  "FXD1", "FXD1B", "FXD3", "FXN3", "FXN3C", "FXN5C",
+  "HXD1", "HXD1B", "HXD1C", "HXD1D", "HXD2C",
+  "HXD3", "HXD3B", "HXD3C", "HXD3CA", "HXD3D",
+  "HXN3", "HXN3B", "HXN5", "HXN52", "HXN5B",
+  "NJ2", "SS4G",
+].sort((a, b) => b.length - a.length);
+
 /**
- * 模板选择用车型 token：优先匹配已知 8 轴完整型号，否则回退前 4 位。
- * 例：HXD1-8888 → HXD1；FXD1B001 → FXD1B；HXN30020 → HXN3
+ * 模板选择用车型。8 轴仍只由模板规则认 HXD1、SS4G、FXD1B。
+ * 例：HXD10001A → HXD1；HXD1C0001 → HXD1C；FXD1B-1 → FXD1B
  */
 function extractModelToken(raw) {
   const s = String(raw || "")
     .trim()
     .toUpperCase()
-    .replace(/\s+/g, "");
+    .replace(/[\s_-]+/g, "");
   if (!s) return "";
-  const known = ["FXD1B", "HXD1", "SS4G"];
-  for (const model of known) {
-    if (s === model || s.startsWith(model)) return model;
+  for (const model of MODEL_CODES) {
+    if (s === model) return model;
+    if (s.startsWith(model) && /^\d/.test(s.slice(model.length))) return model;
   }
   return deriveTrainModelFromTrainNo(s);
 }

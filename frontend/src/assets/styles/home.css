@@ -2868,6 +2868,7 @@ button.manager-progress__stat:focus-visible {
   display: grid;
   gap: 0.24rem;
   min-width: 0;
+  overflow: visible;
 }
 
 .manager-field--full {

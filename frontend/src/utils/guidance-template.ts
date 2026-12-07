@@ -61,8 +61,6 @@ export interface GuidanceDocV1 {
   templates: Record<string, GuidanceTemplateBlock>
 }
 
-const EIGHT_AXLE_MODELS = new Set(['HXD1', 'SS4G', 'FXD1B'])
-
 const DEFAULT_TEMPLATE_BY_MAINT_GROUP: Record<string, GuidanceTemplateKey> = {
   C1C2C3: '6Axle+C1C2C3',
   C4C5C6: '6Axle+C4C5C6',
@@ -103,19 +101,27 @@ export function deriveTrainModelFromTrainNo(raw: unknown): string {
   return s.slice(0, 4)
 }
 
+/** 用于从车号切出型号。长的在前，避免 HXD1C 被当成 HXD1、FXD1B 被当成 FXD1。 */
+const MODEL_CODES = [
+  'FXD1', 'FXD1B', 'FXD3', 'FXN3', 'FXN3C', 'FXN5C',
+  'HXD1', 'HXD1B', 'HXD1C', 'HXD1D', 'HXD2C',
+  'HXD3', 'HXD3B', 'HXD3C', 'HXD3CA', 'HXD3D',
+  'HXN3', 'HXN3B', 'HXN5', 'HXN52', 'HXN5B',
+  'NJ2', 'SS4G',
+].sort((a, b) => b.length - a.length)
+
 /**
- * 模板选择用车型 token：优先匹配已知 8 轴完整型号，否则回退前 4 位。
+ * 模板选择用车型。8 轴仍只由模板规则认 HXD1、SS4G、FXD1B。
  */
 export function extractModelToken(raw: unknown): string {
   const s = String(raw || '')
     .trim()
     .toUpperCase()
-    .replace(/\s+/g, '')
+    .replace(/[\s_-]+/g, '')
   if (!s) return ''
-  // 长的优先，避免 FXD1B 被截成 FXD1
-  const known = Array.from(EIGHT_AXLE_MODELS).sort((a, b) => b.length - a.length)
-  for (const model of known) {
-    if (s === model || s.startsWith(model)) return model
+  for (const model of MODEL_CODES) {
+    if (s === model) return model
+    if (s.startsWith(model) && /^\d/.test(s.slice(model.length))) return model
   }
   return deriveTrainModelFromTrainNo(s)
 }

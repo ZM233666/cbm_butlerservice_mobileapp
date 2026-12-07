@@ -25,6 +25,12 @@ test("extractModelToken should parse train numbers", () => {
   assert.equal(extractModelToken("ss4g_12"), "SS4G");
   assert.equal(extractModelToken("FXD1B-1"), "FXD1B");
   assert.equal(extractModelToken("HXN30020"), "HXN3");
+  assert.equal(extractModelToken("HXD1C0001"), "HXD1C");
+  assert.equal(extractModelToken("HXD1B0001"), "HXD1B");
+  assert.equal(extractModelToken("HXD1D0002"), "HXD1D");
+  assert.equal(extractModelToken("HXD3CA6001"), "HXD3CA");
+  assert.equal(extractModelToken("HXD10001A"), "HXD1");
+  assert.equal(extractModelToken("FXD1B0002A"), "FXD1B");
 });
 
 test("formatGuidanceTemplateLabel should show axle·maint", () => {
@@ -42,6 +48,13 @@ test("selectTemplateKey should fallback to 6-axle for other models", () => {
   assert.equal(selectTemplateKey("HXN30020", "c2", doc.templateSelection), "6Axle+C1C2C3");
   assert.equal(selectTemplateKey("other", "c5", doc.templateSelection), "6Axle+C4C5C6");
   assert.equal(selectTemplateKey("", "c1", doc.templateSelection), "6Axle+C1C2C3");
+  assert.equal(selectTemplateKey("HXD1C0001", "c1", doc.templateSelection), "6Axle+C1C2C3");
+  assert.equal(selectTemplateKey("HXD1B0001", "C4", doc.templateSelection), "6Axle+C4C5C6");
+  assert.equal(selectTemplateKey("HXD1D", "c6", doc.templateSelection), "6Axle+C4C5C6");
+  assert.equal(selectTemplateKey("HXD3D0001", "c5", doc.templateSelection), "6Axle+C4C5C6");
+  assert.equal(selectTemplateKey("HXD10001A", "C2", doc.templateSelection), "8Axle+C1C2C3");
+  assert.equal(selectTemplateKey("SS4G0736A", "c4", doc.templateSelection), "8Axle+C4C5C6");
+  assert.equal(selectTemplateKey("FXD1B0002A", "c3", doc.templateSelection), "8Axle+C1C2C3");
 });
 
 test("buildSlotSeqMapFromDoc should map slots for selected template", () => {

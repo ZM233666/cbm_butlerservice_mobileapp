@@ -675,6 +675,7 @@ async function addTask() {
 
 .tc-step__fields label {
   font-size: 0.72rem;
+  overflow: visible;
 }
 
 .tc-date-field :deep(.dp) {

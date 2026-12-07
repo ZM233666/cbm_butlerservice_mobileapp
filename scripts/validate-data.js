@@ -28,6 +28,7 @@ function mustBeGuidanceV1(filePath) {
     { model: "HXD1-8888", maint: "c1", expect: "8Axle+C1C2C3" },
     { model: "SS4G", maint: "C5", expect: "8Axle+C4C5C6" },
     { model: "HXN30020", maint: "c2", expect: "6Axle+C1C2C3" },
+    { model: "FXD1001", maint: "c1", expect: "8Axle+C1C2C3" },
     { model: "FXD3", maint: "c2", expect: "8Axle+C1C2C3" },
     { model: "FXN3001", maint: "C5", expect: "8Axle+C4C5C6" },
     { model: "FXN3C", maint: "c6", expect: "6Axle+C4C5C6" },

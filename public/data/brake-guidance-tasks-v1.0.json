@@ -7,6 +7,7 @@
       "8Axle": [
         "HXD1",
         "SS4G",
+        "FXD1",
         "FXD1B",
         "FXD3",
         "FXN3"
@@ -33,6 +34,7 @@
         "models": [
           "HXD1",
           "SS4G",
+          "FXD1",
           "FXD1B",
           "FXD3",
           "FXN3"
@@ -49,6 +51,7 @@
         "models": [
           "HXD1",
           "SS4G",
+          "FXD1",
           "FXD1B",
           "FXD3",
           "FXN3"

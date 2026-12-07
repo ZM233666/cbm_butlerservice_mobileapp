@@ -6,7 +6,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const EIGHT_AXLE_MODELS = new Set(["HXD1", "SS4G", "FXD1B", "FXD3", "FXN3"]);
+const EIGHT_AXLE_MODELS = new Set(["HXD1", "SS4G", "FXD1", "FXD1B", "FXD3", "FXN3"]);
 
 const DEFAULT_TEMPLATE_BY_MAINT_GROUP = {
   C1C2C3: "6Axle+C1C2C3",
@@ -56,7 +56,7 @@ const MODEL_CODES = [
 ].sort((a, b) => b.length - a.length);
 
 /**
- * 模板选择用车型。8 轴由模板规则认 HXD1、SS4G、FXD1B、FXD3、FXN3。
+ * 模板选择用车型。8 轴由模板规则认 HXD1、SS4G、FXD1、FXD1B、FXD3、FXN3，其余为 6 轴。
  * 例：HXD10001A → HXD1；HXD1C0001 → HXD1C；FXD1B-1 → FXD1B
  */
 function extractModelToken(raw) {

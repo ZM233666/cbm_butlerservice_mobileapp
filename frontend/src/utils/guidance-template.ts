@@ -111,7 +111,7 @@ const MODEL_CODES = [
 ].sort((a, b) => b.length - a.length)
 
 /**
- * 模板选择用车型。8 轴由模板规则认 HXD1、SS4G、FXD1B、FXD3、FXN3。
+ * 模板选择用车型。8 轴由模板规则认 HXD1、SS4G、FXD1、FXD1B、FXD3、FXN3，其余为 6 轴。
  */
 export function extractModelToken(raw: unknown): string {
   const s = String(raw || '')

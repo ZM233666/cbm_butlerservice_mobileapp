@@ -30,6 +30,14 @@ export interface TaskDetail {
   deadline: string
   status: 'todo' | 'doing' | 'done' | 'rejected'
   meta?: string
+  guidance?: {
+    state: 'bound' | 'unbound' | 'unknown' | 'missing' | string
+    versionId?: string
+    templateKey?: string
+    documentUrl?: string
+    notice?: string
+    limit?: string
+  }
 }
 
 export interface TaskCentreStats {
@@ -118,4 +126,6 @@ export interface GuidanceRow {
   /** 默认 always；abnormal=仅检查结果为「发现异常」时要求上传 */
   uploadRequiredWhen?: 'always' | 'abnormal'
   buttons?: { slot: string; label: string }[]
+  /** 版本未知时只展示已保存内容，不参与完整检查校验 */
+  recordOnly?: boolean
 }

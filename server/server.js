@@ -1268,6 +1268,7 @@ app.get("/api/vehicles", async (req, res) => {
     const data = await fetchVehicleListFromDb(
       {
         trainNo: req.query.train_no || req.query.trainNo,
+        trainNoQuery: req.query.train_no_q || req.query.trainNoQuery,
         trainNoPrefix: req.query.train_no_prefix || req.query.trainNoPrefix,
         page: req.query.page,
         limit: req.query.limit,
@@ -2090,6 +2091,7 @@ app.post("/api/task-draft", async (req, res) => {
       issues: data && data.issues ? data.issues : undefined,
       equipment: data && data.equipment ? data.equipment : undefined,
       updatedSeqCount: data && data.updatedSeqCount != null ? data.updatedSeqCount : undefined,
+      guidanceLimit: data && data.guidanceLimit ? data.guidanceLimit : undefined,
     });
   } catch (err) {
     return respondTaskDbUpstreamError(res, err, "Django task-draft");
@@ -2169,6 +2171,7 @@ app.post("/api/task-submit", async (req, res) => {
       issues: data && data.issues ? data.issues : undefined,
       equipment: data && data.equipment ? data.equipment : undefined,
       updatedSeqCount: data && data.updatedSeqCount != null ? data.updatedSeqCount : undefined,
+      guidanceLimit: data && data.guidanceLimit ? data.guidanceLimit : undefined,
       report,
     });
   } catch (err) {

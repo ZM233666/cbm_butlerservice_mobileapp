@@ -90,10 +90,8 @@ export function postTaskStatus(
   })
 }
 
-export function fetchGuidanceTasks() {
-  return apiGet<import('@/utils/guidance-template').GuidanceDocV1>(
-    '/data/brake-guidance-tasks-v1.0.json',
-  )
+export function fetchGuidanceTasks(documentUrl = '/data/guidance/brake-v1.json') {
+  return apiGet<import('@/utils/guidance-template').GuidanceDocV1>(documentUrl)
 }
 
 export interface TaskSubmitResponse {
@@ -105,6 +103,7 @@ export interface TaskSubmitResponse {
     status?: string
     error?: string
   }
+  guidanceLimit?: string
 }
 
 export function postTaskSubmit(body: unknown) {

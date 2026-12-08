@@ -61,7 +61,8 @@ import * as exifr from 'exifr'
 
 defineOptions({ name: 'TaskListView' })
 
-let guidanceDocMemoryCache: GuidanceDocV1 | null = null
+const guidanceDocCache = new Map<string, GuidanceDocV1>()
+const HISTORICAL_NOTICE = '原检查要求未记录'
 
 const route = useRoute()
 const router = useRouter()
@@ -244,12 +245,56 @@ const basicMaintLabel = computed(() =>
   formatMaintLabel(taskDetail.value?.maint || maintType.value),
 )
 
-const guidanceTemplateKey = computed(() =>
-  selectTemplateKey(trainNoForTemplate.value, maintType.value, guidanceDoc.value?.templateSelection),
-)
-const guidanceRows = computed<GuidanceRow[]>(() =>
-  getTemplateRows(guidanceDoc.value, guidanceTemplateKey.value) as GuidanceRow[],
-)
+const guidanceUnverified = computed(() => {
+  const state = taskDetail.value?.guidance?.state
+  return state === 'unbound' || state === 'unknown' || state === 'missing'
+})
+const guidanceHistoryNotice = computed(() => {
+  const guidance = taskDetail.value?.guidance
+  if (!guidance || guidance.state === 'bound') return ''
+  if (guidance.state === 'unbound') return HISTORICAL_NOTICE
+  return guidance.notice ? `${guidance.notice}。${HISTORICAL_NOTICE}` : HISTORICAL_NOTICE
+})
+const guidanceTemplateKey = computed(() => {
+  const guidance = taskDetail.value?.guidance
+  if (guidance?.state === 'bound' && guidance.templateKey) return guidance.templateKey
+  if (guidance && guidance.state !== 'bound') return ''
+  return selectTemplateKey(trainNoForTemplate.value, maintType.value, guidanceDoc.value?.templateSelection)
+})
+const historicalSavedRows = computed<GuidanceRow[]>(() => {
+  const rows: GuidanceRow[] = []
+  const ids = new Set([
+    ...Object.keys(issueRecords.value),
+    ...Object.keys(equipmentRecords.value),
+  ])
+  ids.forEach((id) => {
+    const equip = equipmentRecords.value[id]
+    rows.push({
+      id,
+      seq: '',
+      description: HISTORICAL_NOTICE,
+      recordOnly: true,
+      ...(equip?.materialNumber ? { materialNumberInput: 'saved' } : {}),
+      ...(equip?.serialNumber ? { serialNumberInput: 'saved' } : {}),
+      ...(equip?.overhaulOrManufactureDate ? { overhaulOrManufactureDateInput: 'saved' } : {}),
+    })
+  })
+  Object.keys(uploadRecords.value).forEach((slot) => {
+    rows.push({
+      id: `photo:${slot}`,
+      seq: '',
+      description: HISTORICAL_NOTICE,
+      recordOnly: true,
+      uploadRequiredWhen: 'abnormal',
+      buttons: [{ slot, label: HISTORICAL_NOTICE }],
+    })
+  })
+  return rows
+})
+const guidanceRows = computed<GuidanceRow[]>(() => {
+  if (guidanceUnverified.value) return historicalSavedRows.value
+  return getTemplateRows(guidanceDoc.value, guidanceTemplateKey.value) as GuidanceRow[]
+})
 const basicTaskId = computed(() => displayField(taskDetail.value?.taskId || mainTaskId.value))
 const basicDeadline = computed(() => displayField(taskDetail.value?.deadline || String(route.query.deadline || '')))
 
@@ -488,6 +533,11 @@ const rowCardDisplayTitles = computed(() => {
   const seen = new Map<string, number>()
   const out: Record<string, string> = {}
   bases.forEach((item) => {
+    const row = rows.find((candidate) => candidate.id === item.id)
+    if (row?.recordOnly) {
+      out[item.id] = HISTORICAL_NOTICE
+      return
+    }
     const total = counts.get(item.base) || 0
     if (total <= 1) {
       out[item.id] = item.base
@@ -630,6 +680,7 @@ function rowCollapsedMeta(row: GuidanceRow): string {
 
 /** 卡片内「添加照片」：优先挂到仍可追加的主槽 */
 function rowAddExtraTarget(row: GuidanceRow): { baseSlot: string; baseLabel: string } | null {
+  if (row.recordOnly) return null
   for (const btn of row.buttons || []) {
     if (canAddExtraPhoto(btn.slot)) {
       return { baseSlot: btn.slot, baseLabel: btn.label }
@@ -665,6 +716,7 @@ const subtaskProgress = computed(() => {
 })
 
 const subtaskProgressText = computed(() => {
+  if (guidanceHistoryNotice.value) return guidanceHistoryNotice.value
   const { completed, total } = subtaskProgress.value
   return lang.value === 'zh'
     ? `${completed}/${total} 已完成`
@@ -686,6 +738,7 @@ function expandSubtaskCard(rowId: string) {
 /** 异常条件必传且缺失照片的行（硬拦截，不允许「仍然提交」绕过）。 */
 const hardIncompleteUploadRows = computed(() =>
   visibleRows.value.filter((row) => {
+    if (row.recordOnly) return false
     if (!isRowUploadRequiredNow(row, rowIssueStatus(row.id))) return false
     if ((row.uploadRequiredWhen || 'always') !== 'abnormal') return false
     const buttons = row.buttons || []
@@ -696,6 +749,7 @@ const hardIncompleteUploadRows = computed(() =>
 /** 普通必传缺失（可弹窗确认后仍提交）。无此设备不计入。 */
 const incompleteRows = computed(() =>
   visibleRows.value.filter((row) => {
+    if (row.recordOnly) return false
     if ((row.uploadRequiredWhen || 'always') === 'abnormal') return false
     if (!isRowUploadRequiredNow(row, rowIssueStatus(row.id))) return false
     const buttons = row.buttons || []
@@ -822,7 +876,7 @@ const issuePlaceholderText = computed(() => {
 })
 
 const incompleteInspectionRows = computed(() =>
-  visibleRows.value.filter((row) => !isIssueComplete(issueRecords.value[row.id])),
+  visibleRows.value.filter((row) => !row.recordOnly && !isIssueComplete(issueRecords.value[row.id])),
 )
 
 function missingEquipmentFieldsOf(row: GuidanceRow): GuidanceEquipmentFieldKey[] {
@@ -848,7 +902,7 @@ function missingEquipmentFieldsOf(row: GuidanceRow): GuidanceEquipmentFieldKey[]
 }
 
 const incompleteEquipmentRows = computed(() =>
-  visibleRows.value.filter((row) => missingEquipmentFieldsOf(row).length > 0),
+  visibleRows.value.filter((row) => !row.recordOnly && missingEquipmentFieldsOf(row).length > 0),
 )
 
 function flashRowById(rowId: string) {
@@ -1814,6 +1868,28 @@ async function toggleHistory() {
   }
 }
 
+async function loadGuidanceForCurrentTask(token: number) {
+  const guidance = taskDetail.value?.guidance
+  if (!guidance || guidance.state !== 'bound' || !guidance.documentUrl || !guidance.templateKey) {
+    guidanceDoc.value = null
+    return
+  }
+  const cachedDoc = guidanceDocCache.get(guidance.documentUrl)
+  if (cachedDoc) {
+    guidanceDoc.value = cachedDoc
+    return
+  }
+  try {
+    const data = await fetchGuidanceTasks(guidance.documentUrl)
+    if (token !== hydrateGeneration) return
+    guidanceDocCache.set(guidance.documentUrl, data)
+    guidanceDoc.value = data
+  } catch {
+    guidanceDoc.value = null
+    toast('Load failed')
+  }
+}
+
 async function hydrateTaskPage() {
   applyMaintFromQueryOrDetail(route.query.maint)
 
@@ -1842,16 +1918,7 @@ async function hydrateTaskPage() {
 
   if (hydrateToken !== hydrateGeneration) return
 
-  if (guidanceDocMemoryCache) {
-    guidanceDoc.value = guidanceDocMemoryCache
-  } else if (!guidanceDoc.value) {
-    try {
-      const data = await fetchGuidanceTasks()
-      if (hydrateToken !== hydrateGeneration) return
-      guidanceDoc.value = data
-      guidanceDocMemoryCache = data
-    } catch { toast('Load failed') }
-  }
+  guidanceDoc.value = null
 
   if (auth.user?.employeeId) {
     await loadUploadConfig(auth.user.employeeId)
@@ -1885,6 +1952,7 @@ async function hydrateTaskPage() {
         if (resolved) currentTaskStatus.value = resolved
       }
     } catch { /* */ }
+    await loadGuidanceForCurrentTask(hydrateToken)
   }
 
   if (mainTaskId.value) {
@@ -2602,6 +2670,7 @@ async function finalizeSubmit(submitResp: TaskSubmitResponse) {
   } else {
     currentTaskStatus.value = 'done'
   }
+  if (submitResp.guidanceLimit) toast(submitResp.guidanceLimit, 'warn')
   try {
     await reloadSubmittedSnapshot()
     toast(t.value.submitted, 'success')
@@ -2888,6 +2957,7 @@ onUnmounted(() => {
       <section class="tl-card tl-card--subtasks">
         <header class="tl-card__head tl-card__head--subtasks">
           <h2 class="tl-card__head-title">{{ t.subtask }}</h2>
+          <p v-if="guidanceHistoryNotice" class="tl-upload-optional-hint">{{ guidanceHistoryNotice }}</p>
           <div class="tl-subtasks__progress" aria-live="polite">
             <span class="tl-subtasks__progress-text">{{ subtaskProgressText }}</span>
             <div
@@ -3124,7 +3194,7 @@ onUnmounted(() => {
                     </template>
                 <span v-else class="tl-upload-na tl-upload-na--card">{{ row.uploadHint || t.noUpload }}</span>
 
-                <div class="tl-issue-wrap tl-issue-wrap--card">
+                <div v-if="!row.recordOnly || issueRecords[row.id]" class="tl-issue-wrap tl-issue-wrap--card">
                       <div v-if="issueNotePreview(row.id)" class="tl-issue-note">{{ issueNotePreview(row.id) }}</div>
                       <p v-else class="tl-upload-optional-hint">未填写备注</p>
                       <button

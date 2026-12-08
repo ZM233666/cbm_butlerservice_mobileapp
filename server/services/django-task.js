@@ -91,7 +91,7 @@ function buildSlotSeqMap(projectRoot, maint, modelOrTrainNo) {
   try {
     const guidancePath = resolveGuidancePath(
       projectRoot,
-      path.join(projectRoot, "public", "data", "brake-guidance-tasks-v1.0.json"),
+      path.join(projectRoot, "public", "data", "guidance", "brake-v1.json"),
     );
     const doc = readGuidanceDoc(guidancePath);
     map = buildSlotSeqMapFromDoc(doc, modelOrTrainNo, maint).map;

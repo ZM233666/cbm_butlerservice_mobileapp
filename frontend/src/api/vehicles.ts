@@ -31,14 +31,17 @@ export interface VehicleConfigurationRow {
 
 export function searchVehicles(params: {
   trainNo?: string
+  trainNoQuery?: string
   trainNoPrefix?: string
   page?: number
   limit?: number
 }): Promise<VehicleListResult> {
   const query: Record<string, string> = {}
   const trainNo = String(params.trainNo || '').trim()
+  const queryText = String(params.trainNoQuery || '').trim()
   const prefix = String(params.trainNoPrefix || '').trim()
   if (trainNo) query.train_no = trainNo
+  else if (queryText) query.train_no_q = queryText
   else if (prefix) query.train_no_prefix = prefix
   if (params.page) query.page = String(params.page)
   if (params.limit) query.limit = String(params.limit)

@@ -96,17 +96,9 @@ function openMenu() {
   if (!rows.value.length) scheduleLoad(text)
 }
 
-function toggleMenu() {
-  if (open.value) {
-    closeMenu()
-    return
-  }
-  openMenu()
-}
-
 async function load(prefix: string, current: number) {
   try {
-    const data = await searchVehicles({ trainNoPrefix: prefix, page: 1, limit: 20 })
+    const data = await searchVehicles({ trainNoQuery: prefix, page: 1, limit: 20 })
     if (current !== generation) return
     rows.value = Array.isArray(data.rows) ? data.rows : []
     message.value = rows.value.length ? '' : '没有匹配的车辆档案'
@@ -178,9 +170,6 @@ function onKeydown(event: KeyboardEvent) {
         @focus="openMenu"
         @keydown="onKeydown"
       />
-      <button type="button" class="train-picker__toggle" aria-label="展开车号列表" @click="toggleMenu">
-        <span aria-hidden="true"></span>
-      </button>
     </div>
     <ul v-if="open" :id="listId" class="train-picker__list" role="listbox">
       <li v-if="loading" class="train-picker__note">正在查询</li>
@@ -224,7 +213,7 @@ function onKeydown(event: KeyboardEvent) {
   border: 0;
   border-radius: 10px;
   background: transparent;
-  padding: 0.35rem 0.2rem 0.35rem 0.55rem;
+  padding: 0.35rem 0.55rem;
   font: inherit;
   font-size: 0.82rem;
   color: #0f172a;
@@ -233,24 +222,6 @@ function onKeydown(event: KeyboardEvent) {
 .train-picker input:focus { outline: none; }
 .train-picker__control:focus-within {
   border-color: #94a3b8;
-}
-.train-picker__toggle {
-  flex: 0 0 2rem;
-  align-self: stretch;
-  width: 2rem;
-  border: 0;
-  border-radius: 0 10px 10px 0;
-  background: transparent;
-  cursor: pointer;
-}
-.train-picker__toggle span {
-  display: block;
-  width: 0.42rem;
-  height: 0.42rem;
-  margin: 0 auto;
-  border-right: 1.5px solid #334155;
-  border-bottom: 1.5px solid #334155;
-  transform: translateY(-2px) rotate(45deg);
 }
 .train-picker__list {
   position: absolute;

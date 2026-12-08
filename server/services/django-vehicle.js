@@ -7,8 +7,10 @@ function vehicleQuery(params) {
   const source = params && typeof params === "object" ? params : {};
   const qs = new URLSearchParams();
   const trainNo = String(source.trainNo || source.train_no || "").trim();
+  const queryText = String(source.trainNoQuery || source.train_no_q || "").trim();
   const prefix = String(source.trainNoPrefix || source.train_no_prefix || "").trim();
   if (trainNo) qs.set("train_no", trainNo);
+  else if (queryText) qs.set("train_no_q", queryText);
   else if (prefix) qs.set("train_no_prefix", prefix);
   const page = String(source.page || "").trim();
   const limit = String(source.limit || "").trim();

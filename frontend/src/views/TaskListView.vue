@@ -249,11 +249,14 @@ const guidanceUnverified = computed(() => {
   const state = taskDetail.value?.guidance?.state
   return state === 'unbound' || state === 'unknown' || state === 'missing'
 })
+const COMPLETION_LIMIT = '版本未知，不能按指导书确认检查完整'
 const guidanceHistoryNotice = computed(() => {
   const guidance = taskDetail.value?.guidance
   if (!guidance || guidance.state === 'bound') return ''
-  if (guidance.state === 'unbound') return HISTORICAL_NOTICE
-  return guidance.notice ? `${guidance.notice}。${HISTORICAL_NOTICE}` : HISTORICAL_NOTICE
+  const limit = String(guidance.limit || COMPLETION_LIMIT).trim()
+  if (guidance.state === 'unbound') return `${HISTORICAL_NOTICE}。${limit}`
+  const head = guidance.notice || HISTORICAL_NOTICE
+  return `${head}。${limit}`
 })
 const guidanceTemplateKey = computed(() => {
   const guidance = taskDetail.value?.guidance
@@ -2682,6 +2685,10 @@ async function finalizeSubmit(submitResp: TaskSubmitResponse) {
 
 /** 提交前公共校验；通过返回 true。 */
 function runSubmitGates(): boolean {
+  if (guidanceUnverified.value) {
+    toast(String(taskDetail.value?.guidance?.limit || COMPLETION_LIMIT), 'warn')
+    return false
+  }
   if (!validateMileageForWork({ required: true })) return false
   if (hasBusyUploads()) {
     toast(

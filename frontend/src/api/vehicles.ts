@@ -40,6 +40,7 @@ export interface VehicleDetail extends VehicleListRow {
   inspection_summary?: {
     message?: string
     latest?: {
+      id?: number
       task_no?: string
       mileage_km?: number | null
       completed_at?: string | null
@@ -69,6 +70,14 @@ export function searchVehicles(params: {
   if (params.page) query.page = String(params.page)
   if (params.limit) query.limit = String(params.limit)
   return apiGet<VehicleListResult>('/api/vehicles', query, { quiet: true })
+}
+
+export function fetchVehicleInspectionDetail(
+  trainNo: string,
+  taskId: number | string,
+): Promise<{ ok: boolean; inspection: { subtasks?: Array<{ equipment?: { items?: Array<{ row_id?: string; overhaul_or_manufacture_date?: string }> } }> } }> {
+  const id = String(trainNo || '').trim()
+  return apiGet(`/api/vehicles/${encodeURIComponent(id)}/inspections/${encodeURIComponent(String(taskId))}`, undefined, { quiet: true })
 }
 
 export function fetchVehicleConfigurations(trainNo: string): Promise<{ ok: boolean; rows: VehicleConfigurationRow[] }> {

@@ -85,6 +85,38 @@ function mileageReadyToSubmit(input, referenceValue, confirmed) {
   return { ok: true, value: current };
 }
 
+function overhaulDatesByRow(subtasks) {
+  const out = {};
+  (Array.isArray(subtasks) ? subtasks : []).forEach((sub) => {
+    const items = sub && sub.equipment && Array.isArray(sub.equipment.items) ? sub.equipment.items : [];
+    items.forEach((item) => {
+      const rowId = text(item && item.row_id);
+      const date = text(item && item.overhaul_or_manufacture_date);
+      if (!rowId || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+      out[rowId] = date;
+    });
+  });
+  return out;
+}
+
+function applyOverhaulDates(equipment, referenceRowIds, datesByRow) {
+  const pending = new Set((Array.isArray(referenceRowIds) ? referenceRowIds : []).map(text).filter(Boolean));
+  const next = {};
+  Object.entries(equipment && typeof equipment === "object" ? equipment : {}).forEach(([id, row]) => {
+    if (row && typeof row === "object") next[id] = { ...row };
+  });
+  Object.entries(datesByRow && typeof datesByRow === "object" ? datesByRow : {}).forEach(([rowId, date]) => {
+    const id = text(rowId);
+    const value = text(date);
+    if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+    const current = next[id] || {};
+    if (text(current.overhaulOrManufactureDate)) return;
+    next[id] = { ...current, overhaulOrManufactureDate: value };
+    pending.add(id);
+  });
+  return { equipment: next, referenceRowIds: [...pending] };
+}
+
 function fillReferenceEquipment(equipment, referenceRowIds, rows, configs) {
   const pending = new Set((Array.isArray(referenceRowIds) ? referenceRowIds : []).map(text).filter(Boolean));
   const next = {};
@@ -234,6 +266,8 @@ export {
   referenceMileage,
   mileageReadyToSubmit,
   fillReferenceEquipment,
+  overhaulDatesByRow,
+  applyOverhaulDates,
   whitelistEquipment,
   whitelistIssues,
   whitelistUploads,

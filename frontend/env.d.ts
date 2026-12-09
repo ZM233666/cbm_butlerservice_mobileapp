@@ -30,6 +30,12 @@ declare module '@/utils/vehicleArchive.js' {
     rows: Array<{ id?: string; text?: string; needsEquipment?: boolean }>,
     configs: Array<{ equipment_type?: string; pn?: string | null; sn?: string | null; is_current?: boolean; source?: string }>,
   ): { equipment: Record<string, Record<string, string>>; referenceRowIds: string[] }
+  export function overhaulDatesByRow(subtasks: unknown): Record<string, string>
+  export function applyOverhaulDates(
+    equipment: unknown,
+    referenceRowIds: string[],
+    datesByRow: Record<string, string>,
+  ): { equipment: Record<string, Record<string, string>>; referenceRowIds: string[] }
   export function equipmentForSubmit(
     records: unknown,
     referenceRowIds: string[],

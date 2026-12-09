@@ -11,6 +11,8 @@ let mileageInputFromTask;
 let referenceMileage;
 let mileageReadyToSubmit;
 let fillReferenceEquipment;
+let applyOverhaulDates;
+let overhaulDatesByRow;
 
 test.before(async () => {
   const archive = await import("../frontend/src/utils/vehicleArchive.js");
@@ -23,6 +25,8 @@ test.before(async () => {
   referenceMileage = archive.referenceMileage;
   mileageReadyToSubmit = archive.mileageReadyToSubmit;
   fillReferenceEquipment = archive.fillReferenceEquipment;
+  applyOverhaulDates = archive.applyOverhaulDates;
+  overhaulDatesByRow = archive.overhaulDatesByRow;
 });
 
 test("unique configuration can prefill and EBV stays ambiguous", () => {
@@ -125,6 +129,21 @@ test("one EBV position fills, two stay ambiguous, saved identity stays", () => {
   assert.equal(filled.equipment.saved.materialNumber, "FIELD");
   assert.equal(filled.equipment.ref.materialNumber, "NEW");
   assert.equal(equipmentForSubmit(filled.equipment, filled.referenceRowIds).ref, undefined);
+});
+
+test("previous inspection date fills an empty row and does not replace a saved date", () => {
+  const dates = overhaulDatesByRow([
+    { equipment: { items: [{ row_id: "11.1", overhaul_or_manufacture_date: "2026-12-01" }, { row_id: "2.1", overhaul_or_manufacture_date: "2026-11-02" }] } },
+  ]);
+  const applied = applyOverhaulDates(
+    { "2.1": { materialNumber: "KEEP", overhaulOrManufactureDate: "2026-01-01" } },
+    [],
+    dates,
+  );
+  assert.equal(applied.equipment["11.1"].overhaulOrManufactureDate, "2026-12-01");
+  assert.equal(applied.equipment["2.1"].overhaulOrManufactureDate, "2026-01-01");
+  assert.equal(applied.referenceRowIds.includes("11.1"), true);
+  assert.equal(applied.referenceRowIds.includes("2.1"), false);
 });
 
 test("prefilled last mileage needs confirmation and ignores the vehicle cache", () => {

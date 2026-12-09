@@ -9,7 +9,7 @@ import TopBrandBar from '@/components/layout/TopBrandBar.vue'
 import TaskUploadSlot from '@/components/task/TaskUploadSlot.vue'
 import type { SlotUploadStatus } from '@/components/task/TaskUploadSlot.vue'
 import { fetchGuidanceTasks, fetchHomeConfig, fetchTaskStatus, fetchTaskDetail, postTaskStatus, postTaskSubmit, postTaskDraft, postTaskEditRequest, fetchLatestTaskSubmit, type TaskSubmitResponse } from '@/api/tasks'
-import { fetchVehicleConfigurations, fetchVehicleDetail, fetchVehicleInspections, type VehicleDetail } from '@/api/vehicles'
+import { fetchVehicleConfigurations, fetchVehicleDetail, fetchVehicleInspectionDetail, fetchVehicleInspections, type VehicleDetail } from '@/api/vehicles'
 import { ApiError } from '@/api/client'
 import { uploadImage } from '@/api/upload'
 import type { UploadResult } from '@/api/upload'
@@ -44,6 +44,8 @@ import {
   decideDraftRestore,
   equipmentForSubmit,
   fillReferenceEquipment,
+  applyOverhaulDates,
+  overhaulDatesByRow,
   mileageInputFromTask,
   referenceMileage,
   snapshotOf,
@@ -204,6 +206,7 @@ const basicTrainNo = computed(() => {
 })
 const archiveMatch = ref<'unknown' | 'matched' | 'unmatched' | 'denied' | 'failed'>('unknown')
 const archiveDetail = ref<VehicleDetail | null>(null)
+const priorOverhaulDates = ref<Record<string, string>>({})
 const lastInspection = ref<NonNullable<VehicleDetail['inspection_summary']>['latest']>(null)
 const archiveModel = ref('')
 const archiveConfigs = ref<Array<{ equipment_type?: string; pn?: string | null; sn?: string | null; is_current?: boolean; source?: string }>>([])
@@ -446,7 +449,7 @@ function setEquipmentValue(rowId: string, key: GuidanceEquipmentFieldKey, raw: s
   if (mat.trim()) cleaned.materialNumber = mat
   if (ser.trim()) cleaned.serialNumber = ser
   if (date.trim()) cleaned.overhaulOrManufactureDate = date.trim()
-  if (key === 'materialNumber' || key === 'serialNumber') {
+  if (key === 'materialNumber' || key === 'serialNumber' || key === 'overhaulOrManufactureDate') {
     const nextPending = new Set(referenceRowIds.value)
     nextPending.delete(rowId)
     referenceRowIds.value = nextPending
@@ -582,7 +585,7 @@ function rowHasAnyProgress(row: GuidanceRow): boolean {
     const pending = referenceRowIds.value.has(row.id)
     const progressed = Object.entries(equip).some(([key, value]) => {
       if (!String(value || '').trim()) return false
-      if (pending && (key === 'materialNumber' || key === 'serialNumber')) return false
+      if (pending && (key === 'materialNumber' || key === 'serialNumber' || key === 'overhaulOrManufactureDate')) return false
       return true
     })
     if (progressed) return true
@@ -1775,6 +1778,9 @@ function applyConfigReference() {
   )
   equipmentRecords.value = filled.equipment
   referenceRowIds.value = new Set(filled.referenceRowIds)
+  const dated = applyOverhaulDates(equipmentRecords.value, [...referenceRowIds.value], priorOverhaulDates.value)
+  equipmentRecords.value = dated.equipment
+  referenceRowIds.value = new Set(dated.referenceRowIds)
 }
 
 function applyLastMileageReference() {
@@ -1824,6 +1830,7 @@ async function loadArchiveForCurrentTrain(hydrateToken: number) {
   archiveModel.value = ''
   archiveConfigs.value = []
   archiveDetail.value = null
+  priorOverhaulDates.value = {}
   lastInspection.value = null
   historyOpen.value = false
   historyLoadedFor.value = ''
@@ -1841,6 +1848,17 @@ async function loadArchiveForCurrentTrain(hydrateToken: number) {
     archiveDetail.value = vehicle
     archiveModel.value = String(vehicle.train_model || '')
     lastInspection.value = vehicle.inspection_summary?.latest || null
+    priorOverhaulDates.value = {}
+    const latestNo = String(lastInspection.value?.task_no || '')
+    const currentNo = String(taskDetail.value?.taskId || '')
+    if (lastInspection.value?.id && latestNo && latestNo !== currentNo) {
+      try {
+        const previous = await fetchVehicleInspectionDetail(trainNo, lastInspection.value.id)
+        priorOverhaulDates.value = overhaulDatesByRow(previous.inspection?.subtasks)
+      } catch {
+        priorOverhaulDates.value = {}
+      }
+    }
     applyLastMileageReference()
     const configs = await fetchVehicleConfigurations(trainNo)
     if (hydrateToken !== hydrateGeneration) return
@@ -1917,6 +1935,7 @@ async function hydrateTaskPage() {
   archiveModel.value = ''
   archiveConfigs.value = []
   archiveDetail.value = null
+  priorOverhaulDates.value = {}
   lastInspection.value = null
   preparedUploads.value = {}
   pendingRetrySources.value = {}

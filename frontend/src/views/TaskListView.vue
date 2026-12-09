@@ -234,11 +234,10 @@ const basicTrainModel = computed(() => {
   return explicit || EMPTY_FIELD
 })
 const lastMileage = computed(() => referenceMileage(lastInspection.value || null))
-const archiveMileage = computed(() => mileageInputFromTask(archiveDetail.value?.archive_mileage_km))
 const mileageReferenceValue = computed(() => {
   if (mileageInputFromTask(taskDetail.value?.mileageKm)) return ''
   if (lastMileage.value.kind === 'value' && lastMileage.value.value) return lastMileage.value.value
-  return archiveMileage.value
+  return ''
 })
 const trainNoForTemplate = computed(() => {
   // 模板选择优先用完整车号（可识别 FXD1B 等 8 轴型号）

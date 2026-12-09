@@ -36,7 +36,6 @@ export interface VehicleDetail extends VehicleListRow {
   project_no?: string | null
   warranty_start?: string | null
   warranty_end?: string | null
-  archive_mileage_km?: number | null
   latest_equipment?: Array<{
     row_id?: string
     material_number?: string

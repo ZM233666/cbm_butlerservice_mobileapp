@@ -45,7 +45,8 @@ import {
   equipmentForSubmit,
   fillReferenceEquipment,
   applyOverhaulDates,
-  overhaulDatesByRow,
+  applyPriorIdentity,
+  priorEquipmentByRow,
   mileageInputFromTask,
   referenceMileage,
   snapshotOf,
@@ -206,7 +207,7 @@ const basicTrainNo = computed(() => {
 })
 const archiveMatch = ref<'unknown' | 'matched' | 'unmatched' | 'denied' | 'failed'>('unknown')
 const archiveDetail = ref<VehicleDetail | null>(null)
-const priorOverhaulDates = ref<Record<string, string>>({})
+const priorEquipment = ref<Record<string, { materialNumber?: string; serialNumber?: string; overhaulOrManufactureDate?: string }>>({})
 const lastInspection = ref<NonNullable<VehicleDetail['inspection_summary']>['latest']>(null)
 const archiveModel = ref('')
 const archiveConfigs = ref<Array<{ equipment_type?: string; pn?: string | null; sn?: string | null; is_current?: boolean; source?: string }>>([])
@@ -1775,9 +1776,14 @@ function applyConfigReference() {
     rows,
     archiveConfigs.value,
   )
-  equipmentRecords.value = filled.equipment
-  referenceRowIds.value = new Set(filled.referenceRowIds)
-  const dated = applyOverhaulDates(equipmentRecords.value, [...referenceRowIds.value], priorOverhaulDates.value)
+  const identified = applyPriorIdentity(filled.equipment, filled.referenceRowIds, priorEquipment.value)
+  equipmentRecords.value = identified.equipment
+  referenceRowIds.value = new Set(identified.referenceRowIds)
+  const priorDates: Record<string, string> = {}
+  Object.entries(priorEquipment.value).forEach(([rowId, row]) => {
+    if (row?.overhaulOrManufactureDate) priorDates[rowId] = row.overhaulOrManufactureDate
+  })
+  const dated = applyOverhaulDates(equipmentRecords.value, [...referenceRowIds.value], priorDates)
   equipmentRecords.value = dated.equipment
   referenceRowIds.value = new Set(dated.referenceRowIds)
 }
@@ -1829,7 +1835,7 @@ async function loadArchiveForCurrentTrain(hydrateToken: number) {
   archiveModel.value = ''
   archiveConfigs.value = []
   archiveDetail.value = null
-  priorOverhaulDates.value = {}
+  priorEquipment.value = {}
   lastInspection.value = null
   historyOpen.value = false
   historyLoadedFor.value = ''
@@ -1847,15 +1853,15 @@ async function loadArchiveForCurrentTrain(hydrateToken: number) {
     archiveDetail.value = vehicle
     archiveModel.value = String(vehicle.train_model || '')
     lastInspection.value = vehicle.inspection_summary?.latest || null
-    priorOverhaulDates.value = {}
+    priorEquipment.value = {}
     const latestNo = String(lastInspection.value?.task_no || '')
     const currentNo = String(taskDetail.value?.taskId || '')
     if (lastInspection.value?.id && latestNo && latestNo !== currentNo) {
       try {
         const previous = await fetchVehicleInspectionDetail(trainNo, lastInspection.value.id)
-        priorOverhaulDates.value = overhaulDatesByRow(previous.inspection?.subtasks)
+        priorEquipment.value = priorEquipmentByRow(previous.inspection?.subtasks)
       } catch {
-        priorOverhaulDates.value = {}
+        priorEquipment.value = {}
       }
     }
     applyLastMileageReference()
@@ -1934,7 +1940,7 @@ async function hydrateTaskPage() {
   archiveModel.value = ''
   archiveConfigs.value = []
   archiveDetail.value = null
-  priorOverhaulDates.value = {}
+  priorEquipment.value = {}
   lastInspection.value = null
   preparedUploads.value = {}
   pendingRetrySources.value = {}

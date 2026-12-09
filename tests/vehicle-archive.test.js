@@ -13,6 +13,8 @@ let mileageReadyToSubmit;
 let fillReferenceEquipment;
 let applyOverhaulDates;
 let overhaulDatesByRow;
+let priorEquipmentByRow;
+let applyPriorIdentity;
 
 test.before(async () => {
   const archive = await import("../frontend/src/utils/vehicleArchive.js");
@@ -27,6 +29,8 @@ test.before(async () => {
   fillReferenceEquipment = archive.fillReferenceEquipment;
   applyOverhaulDates = archive.applyOverhaulDates;
   overhaulDatesByRow = archive.overhaulDatesByRow;
+  priorEquipmentByRow = archive.priorEquipmentByRow;
+  applyPriorIdentity = archive.applyPriorIdentity;
 });
 
 test("unique configuration can prefill and EBV stays ambiguous", () => {
@@ -144,6 +148,27 @@ test("previous inspection date fills an empty row and does not replace a saved d
   assert.equal(applied.equipment["2.1"].overhaulOrManufactureDate, "2026-01-01");
   assert.equal(applied.referenceRowIds.includes("11.1"), true);
   assert.equal(applied.referenceRowIds.includes("2.1"), false);
+});
+
+test("latest completed inspection replaces archive material numbers", () => {
+  const prior = priorEquipmentByRow([
+    { equipment: { items: [{ row_id: "2.1", material_number: "EBVAP2-1n", serial_number: "EBVAS2-1n", overhaul_or_manufacture_date: "2026-12-01" }] } },
+  ]);
+  const archiveFilled = fillReferenceEquipment(
+    {},
+    [],
+    [{ id: "2.1", text: "EBVA基础信息检查或输入", needsEquipment: true }],
+    [{ equipment_type: "EBVA", pn: "EBVAP2-1", sn: "EBVAS2-1", is_current: true }],
+  );
+  const applied = applyPriorIdentity(archiveFilled.equipment, archiveFilled.referenceRowIds, prior);
+  assert.equal(applied.equipment["2.1"].materialNumber, "EBVAP2-1n");
+  assert.equal(applied.equipment["2.1"].serialNumber, "EBVAS2-1n");
+  const saved = applyPriorIdentity(
+    { "2.1": { materialNumber: "TYPED", serialNumber: "TYPED-SN" } },
+    [],
+    prior,
+  );
+  assert.equal(saved.equipment["2.1"].materialNumber, "TYPED");
 });
 
 test("prefilled last mileage needs confirmation and ignores the vehicle cache", () => {

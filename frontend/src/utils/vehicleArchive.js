@@ -99,6 +99,52 @@ function overhaulDatesByRow(subtasks) {
   return out;
 }
 
+function priorEquipmentByRow(subtasks) {
+  const out = {};
+  (Array.isArray(subtasks) ? subtasks : []).forEach((sub) => {
+    const items = sub && sub.equipment && Array.isArray(sub.equipment.items) ? sub.equipment.items : [];
+    items.forEach((item) => {
+      const rowId = text(item && item.row_id);
+      if (!rowId) return;
+      const row = {};
+      const materialNumber = text(item && item.material_number);
+      const serialNumber = text(item && item.serial_number);
+      const date = text(item && item.overhaul_or_manufacture_date);
+      if (materialNumber) row.materialNumber = materialNumber;
+      if (serialNumber) row.serialNumber = serialNumber;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(date)) row.overhaulOrManufactureDate = date;
+      if (Object.keys(row).length) out[rowId] = row;
+    });
+  });
+  return out;
+}
+
+function applyPriorIdentity(equipment, referenceRowIds, priorByRow) {
+  const pending = new Set((Array.isArray(referenceRowIds) ? referenceRowIds : []).map(text).filter(Boolean));
+  const next = {};
+  Object.entries(equipment && typeof equipment === "object" ? equipment : {}).forEach(([id, row]) => {
+    if (row && typeof row === "object") next[id] = { ...row };
+  });
+  Object.entries(priorByRow && typeof priorByRow === "object" ? priorByRow : {}).forEach(([rowId, prior]) => {
+    const id = text(rowId);
+    const source = prior && typeof prior === "object" ? prior : {};
+    const materialNumber = text(source.materialNumber);
+    const serialNumber = text(source.serialNumber);
+    if (!id || (!materialNumber && !serialNumber)) return;
+    const current = next[id] || {};
+    const savedIdentity = !pending.has(id) && Boolean(text(current.materialNumber) || text(current.serialNumber));
+    if (savedIdentity) return;
+    const filled = {};
+    const date = text(current.overhaulOrManufactureDate) || text(source.overhaulOrManufactureDate);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) filled.overhaulOrManufactureDate = date;
+    if (materialNumber) filled.materialNumber = materialNumber;
+    if (serialNumber) filled.serialNumber = serialNumber;
+    next[id] = filled;
+    pending.add(id);
+  });
+  return { equipment: next, referenceRowIds: [...pending] };
+}
+
 function applyOverhaulDates(equipment, referenceRowIds, datesByRow) {
   const pending = new Set((Array.isArray(referenceRowIds) ? referenceRowIds : []).map(text).filter(Boolean));
   const next = {};
@@ -267,6 +313,8 @@ export {
   mileageReadyToSubmit,
   fillReferenceEquipment,
   overhaulDatesByRow,
+  priorEquipmentByRow,
+  applyPriorIdentity,
   applyOverhaulDates,
   whitelistEquipment,
   whitelistIssues,

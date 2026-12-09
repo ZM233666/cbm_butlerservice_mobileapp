@@ -9,7 +9,7 @@ import TopBrandBar from '@/components/layout/TopBrandBar.vue'
 import TaskUploadSlot from '@/components/task/TaskUploadSlot.vue'
 import type { SlotUploadStatus } from '@/components/task/TaskUploadSlot.vue'
 import { fetchGuidanceTasks, fetchHomeConfig, fetchTaskStatus, fetchTaskDetail, postTaskStatus, postTaskSubmit, postTaskDraft, postTaskEditRequest, fetchLatestTaskSubmit, type TaskSubmitResponse } from '@/api/tasks'
-import { fetchVehicleConfigurations, fetchVehicleInspections, searchVehicles } from '@/api/vehicles'
+import { fetchVehicleConfigurations, fetchVehicleDetail, fetchVehicleInspections, type VehicleDetail } from '@/api/vehicles'
 import { ApiError } from '@/api/client'
 import { uploadImage } from '@/api/upload'
 import type { UploadResult } from '@/api/upload'
@@ -43,7 +43,11 @@ import {
   CACHE_VERSION,
   decideDraftRestore,
   equipmentForSubmit,
+  fillReferenceEquipment,
   matchUniqueConfiguration,
+  mileageInputFromTask,
+  mileageReadyToSubmit,
+  referenceMileage,
   snapshotOf,
 } from '@/utils/vehicleArchive.js'
 import {
@@ -201,8 +205,11 @@ const basicTrainNo = computed(() => {
   return displayField(String(route.query.trainNo || route.query.vehicleNo || '').trim())
 })
 const archiveMatch = ref<'unknown' | 'matched' | 'unmatched' | 'denied' | 'failed'>('unknown')
+const archiveDetail = ref<VehicleDetail | null>(null)
+const lastInspection = ref<NonNullable<VehicleDetail['inspection_summary']>['latest']>(null)
+const mileageConfirmed = ref(false)
 const archiveModel = ref('')
-const archiveConfigs = ref<Array<{ equipment_type?: string; pn?: string | null; sn?: string | null; is_current?: boolean }>>([])
+const archiveConfigs = ref<Array<{ equipment_type?: string; pn?: string | null; sn?: string | null; is_current?: boolean; source?: string }>>([])
 const referenceRowIds = ref<Set<string>>(new Set())
 const serverBaseline = ref<ReturnType<typeof snapshotOf> | null>(null)
 const draftPrompt = ref<'' | 'ask-conflict' | 'ask-legacy'>('')
@@ -216,7 +223,6 @@ const historyKnownNote = ref('')
 const historyUnknownNote = ref('')
 
 const basicTrainModel = computed(() => {
-  if (archiveMatch.value === 'matched' && archiveModel.value) return archiveModel.value
   const explicit = String(
     taskDetail.value?.trainModel
       || (taskDetail.value as { vehicleModel?: string } | null)?.vehicleModel
@@ -224,8 +230,32 @@ const basicTrainModel = computed(() => {
       || route.query.model
       || '',
   ).trim()
-  if (explicit) return explicit
-  return EMPTY_FIELD
+  return explicit || EMPTY_FIELD
+})
+function archiveText(key: keyof VehicleDetail) {
+  const value = archiveDetail.value?.[key]
+  const text = String(value || '').trim()
+  return text || ''
+}
+const archiveReferenceLine = computed(() => {
+  if (archiveMatch.value !== 'matched') return ''
+  const belonging = [archiveText('bureau_name'), archiveText('depot_name')].filter(Boolean).join(' ')
+  const warrantyStart = archiveText('warranty_start')
+  const warrantyEnd = archiveText('warranty_end')
+  const warranty = warrantyStart || warrantyEnd ? `${warrantyStart || '未记录'} 至 ${warrantyEnd || '未记录'}` : ''
+  const parts = [
+    archiveModel.value ? `车型 ${archiveModel.value}` : '',
+    belonging ? `配属 ${belonging}` : '',
+    archiveText('oem_name') ? `制造商 ${archiveText('oem_name')}` : '',
+    archiveText('project_no') ? `项目 ${archiveText('project_no')}` : '',
+    warranty ? `质保 ${warranty}` : '',
+  ].filter(Boolean)
+  return parts.join(' · ')
+})
+const lastMileage = computed(() => referenceMileage(lastInspection.value || null))
+const mileageReferenceValue = computed(() => {
+  if (mileageInputFromTask(taskDetail.value?.mileageKm)) return ''
+  return lastMileage.value.kind === 'value' ? lastMileage.value.value || '' : ''
 })
 const trainNoForTemplate = computed(() => {
   // 模板选择优先用完整车号（可识别 FXD1B 等 8 轴型号）
@@ -302,9 +332,10 @@ const basicTaskId = computed(() => displayField(taskDetail.value?.taskId || main
 const basicDeadline = computed(() => displayField(taskDetail.value?.deadline || String(route.query.deadline || '')))
 
 function applyMileageFromDetail(task: TaskDetail | null | undefined) {
-  if (task?.mileageKm != null && Number.isFinite(Number(task.mileageKm))) {
-    mileageKmInput.value = String(Math.trunc(Number(task.mileageKm)))
-  }
+  const next = mileageInputFromTask(task?.mileageKm)
+  if (!next) return
+  mileageKmInput.value = next
+  mileageConfirmed.value = true
 }
 
 const homeRefreshStamp = ref(0)
@@ -584,7 +615,15 @@ function isRowWorkComplete(row: GuidanceRow): boolean {
 function rowHasAnyProgress(row: GuidanceRow): boolean {
   if (normalizeIssueRecord(issueRecords.value[row.id])) return true
   const equip = equipmentRecords.value[row.id]
-  if (equip && Object.values(equip).some((v) => String(v || '').trim())) return true
+  if (equip) {
+    const pending = referenceRowIds.value.has(row.id)
+    const progressed = Object.entries(equip).some(([key, value]) => {
+      if (!String(value || '').trim()) return false
+      if (pending && (key === 'materialNumber' || key === 'serialNumber')) return false
+      return true
+    })
+    if (progressed) return true
+  }
   const buttons = row.buttons || []
   return buttons.some((b) => {
     if (displayedUploadUrl(b.slot)) return true
@@ -1039,6 +1078,12 @@ function focusMileageField() {
 
 function validateMileageForWork({ required = false }: { required?: boolean } = {}): boolean {
   if (!canEditWork.value) return true
+  const decision = mileageReadyToSubmit(mileageKmInput.value, mileageReferenceValue.value, mileageConfirmed.value)
+  if (!decision.ok && decision.reason === 'needs_confirm') {
+    toast('请先勾选“已核对此次里程”。上次检查里程已填入，核对后才能保存。', 'warn')
+    focusMileageField()
+    return false
+  }
   const n = normalizeMileageKmInput(mileageKmInput.value)
   if (n != null) return true
   if (!String(mileageKmInput.value || '').trim()) {
@@ -1058,6 +1103,9 @@ function onMileageKmInput(event: Event) {
   const next = sanitizeMileageKmDigits(el.value)
   if (el.value !== next) el.value = next
   mileageKmInput.value = next
+  const reference = mileageReferenceValue.value
+  if (!reference) return
+  mileageConfirmed.value = next !== reference
 }
 const isTaskRejected = computed(() => currentTaskStatus.value === 'rejected')
 const editRequestBtnText = computed(() => {
@@ -1759,26 +1807,28 @@ function applyLocalDraft(local: Record<string, unknown>) {
 }
 
 function applyConfigReference() {
-  if (archiveMatch.value !== 'matched') return
-  const pending = new Set(referenceRowIds.value)
-  const next = { ...equipmentRecords.value }
-  guidanceRows.value.forEach((row) => {
-    if (!rowNeedsEquipmentInputs(row)) return
-    const current = next[row.id]
-    const pn = String(current?.materialNumber || '').trim()
-    const sn = String(current?.serialNumber || '').trim()
-    if (pn || sn) return
-    const hit = matchUniqueConfiguration(`${row.description || ''}\n${row.imageNaming || ''}`, archiveConfigs.value)
-    if (hit.kind !== 'unique') return
-    next[row.id] = {
-      ...(current || {}),
-      ...(hit.pn ? { materialNumber: hit.pn } : {}),
-      ...(hit.sn ? { serialNumber: hit.sn } : {}),
-    }
-    pending.add(row.id)
-  })
-  equipmentRecords.value = next
-  referenceRowIds.value = pending
+  if (!canEditWork.value || archiveMatch.value !== 'matched') return
+  const rows = guidanceRows.value.map((row) => ({
+    id: row.id,
+    text: `${row.description || ''}\n${row.imageNaming || ''}`,
+    needsEquipment: rowNeedsEquipmentInputs(row),
+  }))
+  const filled = fillReferenceEquipment(
+    equipmentRecords.value,
+    [...referenceRowIds.value],
+    rows,
+    archiveConfigs.value,
+  )
+  equipmentRecords.value = filled.equipment
+  referenceRowIds.value = new Set(filled.referenceRowIds)
+}
+
+function applyLastMileageReference() {
+  if (!canEditWork.value || mileageInputFromTask(taskDetail.value?.mileageKm)) return
+  if (mileageKmInput.value) return
+  if (lastMileage.value.kind !== 'value' || !lastMileage.value.value) return
+  mileageKmInput.value = lastMileage.value.value
+  mileageConfirmed.value = false
 }
 
 function settleDraft(cached: Record<string, unknown> | null) {
@@ -1819,20 +1869,25 @@ async function loadArchiveForCurrentTrain(hydrateToken: number) {
   archiveMatch.value = 'unknown'
   archiveModel.value = ''
   archiveConfigs.value = []
+  archiveDetail.value = null
+  lastInspection.value = null
   historyOpen.value = false
   historyLoadedFor.value = ''
   historyState.value = 'idle'
   if (!trainNo) return
   try {
-    const listed = await searchVehicles({ trainNo, page: 1, limit: 5 })
+    const detail = await fetchVehicleDetail(trainNo)
     if (hydrateToken !== hydrateGeneration) return
-    const row = (listed.rows || []).find((item) => String(item.train_no || '') === trainNo)
-    if (!row) {
+    const vehicle = detail.vehicle
+    if (!vehicle || String(vehicle.train_no || '') !== trainNo) {
       archiveMatch.value = 'unmatched'
       return
     }
     archiveMatch.value = 'matched'
-    archiveModel.value = String(row.train_model || '')
+    archiveDetail.value = vehicle
+    archiveModel.value = String(vehicle.train_model || '')
+    lastInspection.value = vehicle.inspection_summary?.latest || null
+    applyLastMileageReference()
     const configs = await fetchVehicleConfigurations(trainNo)
     if (hydrateToken !== hydrateGeneration) return
     archiveConfigs.value = Array.isArray(configs.rows) ? configs.rows : []
@@ -1898,6 +1953,7 @@ async function hydrateTaskPage() {
 
   taskDetail.value = null
   mileageKmInput.value = ''
+  mileageConfirmed.value = false
   uploadRecords.value = {}
   issueRecords.value = {}
   equipmentRecords.value = {}
@@ -1907,6 +1963,8 @@ async function hydrateTaskPage() {
   archiveMatch.value = 'unknown'
   archiveModel.value = ''
   archiveConfigs.value = []
+  archiveDetail.value = null
+  lastInspection.value = null
   preparedUploads.value = {}
   pendingRetrySources.value = {}
   addPhotoPickerTarget.value = null
@@ -2903,6 +2961,7 @@ onUnmounted(() => {
           <p v-if="archiveMatch === 'unmatched'" class="tl-upload-optional-hint">未匹配车辆档案</p>
           <p v-else-if="archiveMatch === 'denied'" class="tl-upload-optional-hint">没有权限读取车辆档案</p>
           <p v-else-if="archiveMatch === 'failed'" class="tl-upload-optional-hint">车辆档案加载失败</p>
+          <p v-else-if="archiveMatch === 'matched' && archiveReferenceLine" class="tl-upload-optional-hint">当前档案参考：{{ archiveReferenceLine }}。这是当前档案，不是创建时冻结的快照。</p>
           <p v-else-if="archiveMatch === 'matched' && archiveConfigs.length === 0" class="tl-upload-optional-hint">未提供当前配置</p>
           <div v-if="draftPrompt" class="tl-upload-optional-hint">
             <p>{{ draftPrompt === 'ask-legacy' ? '本地草稿无法确认是否仍与服务器一致。' : '服务器数据已变化，未合并本地草稿。' }}</p>
@@ -2912,6 +2971,18 @@ onUnmounted(() => {
           <div class="tl-basic__row"><dt>{{ t.depot }}</dt><dd><input class="tl-readonly" :value="basicServiceLocation" readonly /></dd></div>
           <div class="tl-basic__row"><dt>{{ t.maint }}</dt><dd><input class="tl-readonly" :value="basicMaintLabel" readonly /></dd></div>
           <div class="tl-basic__row"><dt>{{ t.deadline }}</dt><dd><input class="tl-readonly" :value="basicDeadline" readonly /></dd></div>
+          <div v-if="lastMileage.kind !== 'none'" class="tl-basic__row">
+            <dt>上次检查里程</dt>
+            <dd>
+              <input
+                v-if="lastMileage.kind === 'value'"
+                class="tl-readonly"
+                readonly
+                :value="`${lastMileage.value} · ${lastMileage.completedAt || '完成日期未返回'} · ${lastMileage.taskNo}`"
+              />
+              <input v-else class="tl-readonly" readonly :value="`最近一次已完成检查没有里程 · ${lastMileage.taskNo || ''}`" />
+            </dd>
+          </div>
           <div
             class="tl-basic__row"
             data-mileage-field
@@ -2932,6 +3003,10 @@ onUnmounted(() => {
                 :aria-required="canEditWork"
                 @input="onMileageKmInput"
               />
+              <label v-if="mileageReferenceValue && canEditWork" class="tl-upload-optional-hint">
+                <input v-model="mileageConfirmed" type="checkbox" />
+                已核对此次里程
+              </label>
             </dd>
           </div>
           <div class="tl-basic__row"><dt>{{ t.employee }}</dt><dd><input class="tl-readonly" :value="basicEmployeeId" readonly /></dd></div>

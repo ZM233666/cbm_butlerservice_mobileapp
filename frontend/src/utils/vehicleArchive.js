@@ -36,14 +36,74 @@ function matchUniqueConfiguration(rowText, configs) {
     return { kind: bareEbv || found.length > 1 ? "ambiguous" : "none" };
   }
   const equipmentType = found[0];
-  const rows = (Array.isArray(configs) ? configs : []).filter(
-    (row) => text(row && row.equipment_type) === equipmentType && row.is_current !== false,
-  );
+  const rows = (Array.isArray(configs) ? configs : []).filter((row) => {
+    if (text(row && row.equipment_type) !== equipmentType) return false;
+    if (row && row.is_current === false) return false;
+    if (text(row && row.source).toLowerCase() === "inspection") return false;
+    return true;
+  });
   if (rows.length !== 1) return { kind: rows.length ? "ambiguous" : "none" };
   const pn = text(rows[0].pn);
   const sn = text(rows[0].sn);
   if (!pn && !sn) return { kind: "none" };
   return { kind: "unique", equipmentType, pn, sn };
+}
+
+function mileageInputFromTask(taskMileageKm) {
+  if (taskMileageKm == null || taskMileageKm === "") return "";
+  const value = Number(taskMileageKm);
+  if (!Number.isFinite(value) || value < 0) return "";
+  return String(Math.trunc(value));
+}
+
+function referenceMileage(latest) {
+  if (!latest || typeof latest !== "object") return { kind: "none" };
+  const taskNo = text(latest.task_no);
+  const completedAt = text(latest.completed_at);
+  const value = mileageInputFromTask(latest.mileage_km);
+  if (!value) return { kind: "missing", taskNo, completedAt };
+  return { kind: "value", value, taskNo, completedAt };
+}
+
+function mileageReadyToSubmit(input, referenceValue, confirmed) {
+  const current = mileageInputFromTask(input);
+  if (!current) return { ok: false, reason: "empty" };
+  const reference = mileageInputFromTask(referenceValue);
+  if (reference && current === reference && !confirmed) return { ok: false, reason: "needs_confirm" };
+  return { ok: true, value: current };
+}
+
+function fillReferenceEquipment(equipment, referenceRowIds, rows, configs) {
+  const pending = new Set((Array.isArray(referenceRowIds) ? referenceRowIds : []).map(text).filter(Boolean));
+  const next = {};
+  Object.entries(equipment && typeof equipment === "object" ? equipment : {}).forEach(([id, row]) => {
+    if (row && typeof row === "object") next[id] = { ...row };
+  });
+  (Array.isArray(rows) ? rows : []).forEach((row) => {
+    if (!row || !row.needsEquipment) return;
+    const id = text(row.id);
+    if (!id) return;
+    const current = next[id] || {};
+    const hasIdentity = Boolean(text(current.materialNumber) || text(current.serialNumber));
+    if (!pending.has(id) && hasIdentity) return;
+    const hit = matchUniqueConfiguration(row.text || "", configs);
+    const date = text(current.overhaulOrManufactureDate);
+    if (hit.kind !== "unique") {
+      if (!pending.has(id)) return;
+      pending.delete(id);
+      if (date) next[id] = { overhaulOrManufactureDate: date };
+      else delete next[id];
+      return;
+    }
+    const filled = {};
+    if (date) filled.overhaulOrManufactureDate = date;
+    if (hit.pn) filled.materialNumber = hit.pn;
+    if (hit.sn) filled.serialNumber = hit.sn;
+    if (Object.keys(filled).length) next[id] = filled;
+    else delete next[id];
+    pending.add(id);
+  });
+  return { equipment: next, referenceRowIds: [...pending] };
 }
 
 function whitelistEquipment(raw) {
@@ -158,6 +218,10 @@ export {
   CACHE_VERSION,
   EQUIPMENT_TYPES,
   matchUniqueConfiguration,
+  mileageInputFromTask,
+  referenceMileage,
+  mileageReadyToSubmit,
+  fillReferenceEquipment,
   whitelistEquipment,
   whitelistIssues,
   whitelistUploads,

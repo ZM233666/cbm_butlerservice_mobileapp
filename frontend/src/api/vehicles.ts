@@ -25,8 +25,30 @@ export interface VehicleConfigurationRow {
   pn?: string | null
   sn?: string | null
   is_current?: boolean
+  source?: string
+  change_type?: string
   observed_at?: string
   installed_on?: string | null
+}
+
+export interface VehicleDetail extends VehicleListRow {
+  oem_name?: string | null
+  project_no?: string | null
+  warranty_start?: string | null
+  warranty_end?: string | null
+  inspection_summary?: {
+    message?: string
+    latest?: {
+      task_no?: string
+      mileage_km?: number | null
+      completed_at?: string | null
+    } | null
+  }
+}
+
+export function fetchVehicleDetail(trainNo: string): Promise<{ ok: boolean; vehicle: VehicleDetail }> {
+  const id = String(trainNo || '').trim()
+  return apiGet(`/api/vehicles/${encodeURIComponent(id)}`, undefined, { quiet: true })
 }
 
 export function searchVehicles(params: {

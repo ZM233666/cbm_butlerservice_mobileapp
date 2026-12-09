@@ -7,6 +7,10 @@ let matchUniqueConfiguration;
 let equipmentForSubmit;
 let decideDraftRestore;
 let snapshotOf;
+let mileageInputFromTask;
+let referenceMileage;
+let mileageReadyToSubmit;
+let fillReferenceEquipment;
 
 test.before(async () => {
   const archive = await import("../frontend/src/utils/vehicleArchive.js");
@@ -15,6 +19,10 @@ test.before(async () => {
   equipmentForSubmit = archive.equipmentForSubmit;
   decideDraftRestore = archive.decideDraftRestore;
   snapshotOf = archive.snapshotOf;
+  mileageInputFromTask = archive.mileageInputFromTask;
+  referenceMileage = archive.referenceMileage;
+  mileageReadyToSubmit = archive.mileageReadyToSubmit;
+  fillReferenceEquipment = archive.fillReferenceEquipment;
 });
 
 test("unique configuration can prefill and EBV stays ambiguous", () => {
@@ -92,4 +100,37 @@ test("vehicle read requires a resolved task role and does not accept a bare toke
   assert.equal(canReadVehicleArchive({ employeeId: "1001", role: "fse" }), true);
   assert.equal(canReadVehicleArchive({ employeeId: "1001", role: "manager" }), true);
   assert.equal(canReadVehicleArchive({ employeeId: "1001", role: "guest" }), false);
+});
+
+test("inspection source is not a reference and saved identity stays", () => {
+  const configs = [
+    { equipment_type: "EBVA", pn: "OBS", sn: "OBS", is_current: true, source: "inspection" },
+    { equipment_type: "IPM", pn: "NEW", sn: "NS", is_current: true, source: "excel_import" },
+  ];
+  assert.equal(matchUniqueConfiguration("EBVA铭牌", configs).kind, "none");
+  const filled = fillReferenceEquipment(
+    { saved: { materialNumber: "FIELD", serialNumber: "KEEP" }, ref: { materialNumber: "OLD", serialNumber: "OS" } },
+    ["ref"],
+    [
+      { id: "saved", text: "IPM基础信息检查", needsEquipment: true },
+      { id: "ref", text: "IPM基础信息检查", needsEquipment: true },
+    ],
+    configs,
+  );
+  assert.equal(filled.equipment.saved.materialNumber, "FIELD");
+  assert.equal(filled.equipment.ref.materialNumber, "NEW");
+  assert.equal(equipmentForSubmit(filled.equipment, filled.referenceRowIds).ref, undefined);
+});
+
+test("prefilled last mileage needs confirmation and ignores the vehicle cache", () => {
+  assert.equal(mileageInputFromTask(1864320), "1864320");
+  assert.equal(mileageInputFromTask(null), "");
+  const latest = referenceMileage({ task_no: "MT-1", mileage_km: 1864320, completed_at: "2026-12-08T16:43:36" });
+  assert.equal(latest.kind, "value");
+  assert.equal(latest.taskNo, "MT-1");
+  assert.equal(mileageReadyToSubmit("1864320", latest.value, false).reason, "needs_confirm");
+  assert.equal(mileageReadyToSubmit("1864320", latest.value, true).ok, true);
+  assert.equal(mileageReadyToSubmit("99", latest.value, false).ok, true);
+  assert.equal(referenceMileage({ task_no: "MT-2", mileage_km: null, completed_at: "2026-12-01T00:00:00" }).kind, "missing");
+  assert.equal(referenceMileage(null).kind, "none");
 });

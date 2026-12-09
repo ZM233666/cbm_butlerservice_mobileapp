@@ -1853,10 +1853,10 @@ async function loadArchiveForCurrentTrain(hydrateToken: number) {
     archiveDetail.value = vehicle
     archiveModel.value = String(vehicle.train_model || '')
     lastInspection.value = vehicle.inspection_summary?.latest || null
-    priorEquipment.value = {}
+    priorEquipment.value = priorEquipmentByRow([{ equipment: { items: vehicle.latest_equipment || [] } }])
     const latestNo = String(lastInspection.value?.task_no || '')
     const currentNo = String(taskDetail.value?.taskId || '')
-    if (lastInspection.value?.id && latestNo && latestNo !== currentNo) {
+    if (!Object.keys(priorEquipment.value).length && lastInspection.value?.id && latestNo && latestNo !== currentNo) {
       try {
         const previous = await fetchVehicleInspectionDetail(trainNo, lastInspection.value.id)
         priorEquipment.value = priorEquipmentByRow(previous.inspection?.subtasks)

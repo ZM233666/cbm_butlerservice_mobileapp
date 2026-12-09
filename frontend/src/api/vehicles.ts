@@ -38,6 +38,10 @@ export interface VehicleDetail extends VehicleListRow {
   warranty_end?: string | null
   latest_equipment?: Array<{
     row_id?: string
+    pack_id?: string
+    template_key?: string
+    position_code?: string
+    equipment_type?: string
     material_number?: string
     serial_number?: string
     overhaul_or_manufacture_date?: string

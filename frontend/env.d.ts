@@ -31,7 +31,10 @@ declare module '@/utils/vehicleArchive.js' {
     configs: Array<{ equipment_type?: string; pn?: string | null; sn?: string | null; is_current?: boolean; source?: string }>,
   ): { equipment: Record<string, Record<string, string>>; referenceRowIds: string[] }
   export function overhaulDatesByRow(subtasks: unknown): Record<string, string>
-  export function priorEquipmentByRow(subtasks: unknown): Record<string, { materialNumber?: string; serialNumber?: string; overhaulOrManufactureDate?: string }>
+  export function sameRecordEquipment(
+    items: unknown,
+    context: { packId?: string; templateKey?: string; rows?: Array<{ id?: string; text?: string }> },
+  ): Record<string, { materialNumber?: string; serialNumber?: string; overhaulOrManufactureDate?: string }>
   export function applyPriorIdentity(
     equipment: unknown,
     referenceRowIds: string[],

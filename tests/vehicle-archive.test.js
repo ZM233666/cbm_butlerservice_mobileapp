@@ -15,6 +15,7 @@ let applyOverhaulDates;
 let overhaulDatesByRow;
 let priorEquipmentByRow;
 let applyPriorIdentity;
+let sameRecordEquipment;
 
 test.before(async () => {
   const archive = await import("../frontend/src/utils/vehicleArchive.js");
@@ -31,6 +32,7 @@ test.before(async () => {
   overhaulDatesByRow = archive.overhaulDatesByRow;
   priorEquipmentByRow = archive.priorEquipmentByRow;
   applyPriorIdentity = archive.applyPriorIdentity;
+  sameRecordEquipment = archive.sameRecordEquipment;
 });
 
 test("unique configuration can prefill and EBV stays ambiguous", () => {
@@ -54,7 +56,6 @@ test("unconfirmed reference numbers are omitted from submit", () => {
     r2: { materialNumber: "KEEP", serialNumber: "YES" },
   };
   assert.deepEqual(equipmentForSubmit(records, ["r1"]), {
-    r1: { overhaulOrManufactureDate: "2024-01-02" },
     r2: { materialNumber: "KEEP", serialNumber: "YES" },
   });
 });
@@ -150,25 +151,41 @@ test("previous inspection date fills an empty row and does not replace a saved d
   assert.equal(applied.referenceRowIds.includes("2.1"), false);
 });
 
-test("latest completed inspection replaces archive material numbers", () => {
-  const prior = priorEquipmentByRow([
-    { equipment: { items: [{ row_id: "2.1", material_number: "EBVAP2-1n", serial_number: "EBVAS2-1n", overhaul_or_manufacture_date: "2026-12-01" }] } },
-  ]);
-  const archiveFilled = fillReferenceEquipment(
-    {},
-    [],
-    [{ id: "2.1", text: "EBVA基础信息检查或输入", needsEquipment: true }],
-    [{ equipment_type: "EBVA", pn: "EBVAP2-1", sn: "EBVAS2-1", is_current: true }],
+test("same inspection record is used whole and a different template is ignored", () => {
+  const context = {
+    packId: "brake-v1",
+    templateKey: "6Axle+C4C5C6",
+    rows: [{ id: "6axle-c4c5c6-2-1", text: "EBVA基础信息检查或输入" }],
+  };
+  const selected = sameRecordEquipment(
+    [
+      {
+        row_id: "6axle-c4c5c6-2-1",
+        pack_id: "brake-v1",
+        template_key: "6Axle+C4C5C6",
+        position_code: "EBVA",
+        equipment_type: "EBVA",
+        material_number: "NEW-PN",
+        serial_number: "NEW-SN",
+        overhaul_or_manufacture_date: "",
+      },
+      {
+        row_id: "8axle-c4c5c6-2-1",
+        pack_id: "brake-v1",
+        template_key: "8Axle+C4C5C6",
+        position_code: "EBVA",
+        equipment_type: "EBVA",
+        material_number: "OTHER-PN",
+        serial_number: "OTHER-SN",
+        overhaul_or_manufacture_date: "2026-12-01",
+      },
+    ],
+    context,
   );
-  const applied = applyPriorIdentity(archiveFilled.equipment, archiveFilled.referenceRowIds, prior);
-  assert.equal(applied.equipment["2.1"].materialNumber, "EBVAP2-1n");
-  assert.equal(applied.equipment["2.1"].serialNumber, "EBVAS2-1n");
-  const saved = applyPriorIdentity(
-    { "2.1": { materialNumber: "TYPED", serialNumber: "TYPED-SN" } },
-    [],
-    prior,
-  );
-  assert.equal(saved.equipment["2.1"].materialNumber, "TYPED");
+  assert.equal(selected["6axle-c4c5c6-2-1"].materialNumber, "NEW-PN");
+  assert.equal(selected["6axle-c4c5c6-2-1"].serialNumber, "NEW-SN");
+  assert.equal(selected["6axle-c4c5c6-2-1"].overhaulOrManufactureDate, undefined);
+  assert.equal(sameRecordEquipment([], { packId: "brake-v1", templateKey: "6Axle+C4C5C6", rows: [{ id: "x", text: "EBV基础信息" }] }).x, undefined);
 });
 
 test("prefilled last mileage needs confirmation and ignores the vehicle cache", () => {

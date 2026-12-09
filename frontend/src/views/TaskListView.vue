@@ -9,7 +9,7 @@ import TopBrandBar from '@/components/layout/TopBrandBar.vue'
 import TaskUploadSlot from '@/components/task/TaskUploadSlot.vue'
 import type { SlotUploadStatus } from '@/components/task/TaskUploadSlot.vue'
 import { fetchGuidanceTasks, fetchHomeConfig, fetchTaskStatus, fetchTaskDetail, postTaskStatus, postTaskSubmit, postTaskDraft, postTaskEditRequest, fetchLatestTaskSubmit, type TaskSubmitResponse } from '@/api/tasks'
-import { fetchVehicleConfigurations, fetchVehicleDetail, fetchVehicleInspectionDetail, fetchVehicleInspections, type VehicleDetail } from '@/api/vehicles'
+import { fetchVehicleConfigurations, fetchVehicleDetail, fetchVehicleInspections, type VehicleDetail } from '@/api/vehicles'
 import { ApiError } from '@/api/client'
 import { uploadImage } from '@/api/upload'
 import type { UploadResult } from '@/api/upload'
@@ -44,9 +44,8 @@ import {
   decideDraftRestore,
   equipmentForSubmit,
   fillReferenceEquipment,
-  applyOverhaulDates,
   applyPriorIdentity,
-  priorEquipmentByRow,
+  sameRecordEquipment,
   mileageInputFromTask,
   referenceMileage,
   snapshotOf,
@@ -481,7 +480,7 @@ function normalizeEquipmentRecord(raw: unknown): EquipmentRecord | null {
 }
 
 function buildEquipmentSubmitMap(records: Record<string, EquipmentRecord>) {
-  return equipmentForSubmit(records, []) as Record<string, EquipmentRecord>
+  return equipmentForSubmit(records, [...referenceRowIds.value]) as Record<string, EquipmentRecord>
 }
 
 function equipmentFieldLabel(key: GuidanceEquipmentFieldKey): string {
@@ -1769,22 +1768,19 @@ function applyConfigReference() {
     text: `${row.description || ''}\n${row.imageNaming || ''}`,
     needsEquipment: rowNeedsEquipmentInputs(row),
   }))
-  const filled = fillReferenceEquipment(
+  const identified = applyPriorIdentity(
     equipmentRecords.value,
     [...referenceRowIds.value],
-    rows,
+    priorEquipment.value,
+  )
+  const filled = fillReferenceEquipment(
+    identified.equipment,
+    identified.referenceRowIds,
+    rows.filter((row) => !identified.referenceRowIds.includes(row.id)),
     archiveConfigs.value,
   )
-  const identified = applyPriorIdentity(filled.equipment, filled.referenceRowIds, priorEquipment.value)
-  equipmentRecords.value = identified.equipment
-  referenceRowIds.value = new Set(identified.referenceRowIds)
-  const priorDates: Record<string, string> = {}
-  Object.entries(priorEquipment.value).forEach(([rowId, row]) => {
-    if (row?.overhaulOrManufactureDate) priorDates[rowId] = row.overhaulOrManufactureDate
-  })
-  const dated = applyOverhaulDates(equipmentRecords.value, [...referenceRowIds.value], priorDates)
-  equipmentRecords.value = dated.equipment
-  referenceRowIds.value = new Set(dated.referenceRowIds)
+  equipmentRecords.value = filled.equipment
+  referenceRowIds.value = new Set(filled.referenceRowIds)
 }
 
 function applyLastMileageReference() {
@@ -1852,17 +1848,14 @@ async function loadArchiveForCurrentTrain(hydrateToken: number) {
     archiveDetail.value = vehicle
     archiveModel.value = String(vehicle.train_model || '')
     lastInspection.value = vehicle.inspection_summary?.latest || null
-    priorEquipment.value = priorEquipmentByRow([{ equipment: { items: vehicle.latest_equipment || [] } }])
-    const latestNo = String(lastInspection.value?.task_no || '')
-    const currentNo = String(taskDetail.value?.taskId || '')
-    if (!Object.keys(priorEquipment.value).length && lastInspection.value?.id && latestNo && latestNo !== currentNo) {
-      try {
-        const previous = await fetchVehicleInspectionDetail(trainNo, lastInspection.value.id)
-        priorEquipment.value = priorEquipmentByRow(previous.inspection?.subtasks)
-      } catch {
-        priorEquipment.value = {}
-      }
-    }
+    priorEquipment.value = sameRecordEquipment(vehicle.latest_equipment || [], {
+      packId: taskDetail.value?.guidance?.versionId,
+      templateKey: taskDetail.value?.guidance?.templateKey,
+      rows: guidanceRows.value.map((row) => ({
+        id: row.id,
+        text: `${row.description || ''}\n${row.imageNaming || ''}`,
+      })),
+    })
     applyLastMileageReference()
     const configs = await fetchVehicleConfigurations(trainNo)
     if (hydrateToken !== hydrateGeneration) return

@@ -99,6 +99,62 @@ function overhaulDatesByRow(subtasks) {
   return out;
 }
 
+const TYPE_POSITION = {
+  BPCP: "BPCP",
+  ERCP: "ERCP",
+  DBTV: "DBTV",
+  "16CP": "CP16",
+  "20CP": "CP20",
+  BCCP: "BCCP",
+  "13CP": "CP13",
+  PSJB: "PSJB",
+  EBVA: "EBVA",
+  EBVB: "EBVB",
+  IPM: "IPM",
+  "RIM/E-Box": "RIM_EBOX",
+  BCM: "BCM",
+  LCDMA: "LCDMA",
+  LCDMB: "LCDMB",
+};
+
+function uniqueSlotFromText(raw) {
+  const source = upper(raw);
+  const hits = Object.keys(TYPE_POSITION).filter((type) => source.includes(type.toUpperCase()));
+  if (hits.length !== 1) return null;
+  return { equipmentType: hits[0], positionCode: TYPE_POSITION[hits[0]] };
+}
+
+function sameRecordEquipment(items, context) {
+  const packId = text(context && context.packId);
+  const templateKey = text(context && context.templateKey);
+  const out = {};
+  if (!packId || !templateKey) return out;
+  (Array.isArray(context && context.rows) ? context.rows : []).forEach((row) => {
+    const id = text(row && row.id);
+    const slot = uniqueSlotFromText(row && row.text);
+    if (!id || !slot) return;
+    const matches = (Array.isArray(items) ? items : []).filter((item) => {
+      return text(item && item.pack_id) === packId
+        && text(item && item.template_key) === templateKey
+        && text(item && item.row_id) === id
+        && text(item && item.position_code) === slot.positionCode
+        && upper(item && item.equipment_type) === slot.equipmentType.toUpperCase();
+    });
+    if (matches.length !== 1) return;
+    const item = matches[0];
+    const record = {};
+    const materialNumber = text(item.material_number);
+    const serialNumber = text(item.serial_number);
+    const date = text(item.overhaul_or_manufacture_date);
+    if (materialNumber) record.materialNumber = materialNumber;
+    if (serialNumber) record.serialNumber = serialNumber;
+    if (!materialNumber && !serialNumber) return;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) record.overhaulOrManufactureDate = date;
+    out[id] = record;
+  });
+  return out;
+}
+
 function priorEquipmentByRow(subtasks) {
   const out = {};
   (Array.isArray(subtasks) ? subtasks : []).forEach((sub) => {
@@ -135,7 +191,7 @@ function applyPriorIdentity(equipment, referenceRowIds, priorByRow) {
     const savedIdentity = !pending.has(id) && Boolean(text(current.materialNumber) || text(current.serialNumber));
     if (savedIdentity) return;
     const filled = {};
-    const date = text(current.overhaulOrManufactureDate) || text(source.overhaulOrManufactureDate);
+    const date = text(source.overhaulOrManufactureDate);
     if (/^\d{4}-\d{2}-\d{2}$/.test(date)) filled.overhaulOrManufactureDate = date;
     if (materialNumber) filled.materialNumber = materialNumber;
     if (serialNumber) filled.serialNumber = serialNumber;
@@ -267,11 +323,8 @@ function equipmentForSubmit(records, referenceRowIds) {
   );
   const out = {};
   Object.entries(whitelistEquipment(records)).forEach(([rowId, row]) => {
-    if (!pending.has(rowId)) {
-      out[rowId] = row;
-      return;
-    }
-    if (row.overhaulOrManufactureDate) out[rowId] = { overhaulOrManufactureDate: row.overhaulOrManufactureDate };
+    if (pending.has(rowId)) return;
+    out[rowId] = row;
   });
   return out;
 }
@@ -314,6 +367,7 @@ export {
   fillReferenceEquipment,
   overhaulDatesByRow,
   priorEquipmentByRow,
+  sameRecordEquipment,
   applyPriorIdentity,
   applyOverhaulDates,
   whitelistEquipment,

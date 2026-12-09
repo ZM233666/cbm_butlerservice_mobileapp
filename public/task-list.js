@@ -758,15 +758,14 @@
     const digits = String(raw ?? "").replace(/\D/g, "");
     if (!digits) return "";
     const trimmed = digits.replace(/^0+(?=\d)/, "");
-    const normalized = trimmed || "0";
-    return normalized.length > 7 ? normalized.slice(0, 7) : normalized;
+    return trimmed || "0";
   }
 
   function normalizeMileageKm(raw) {
     const text = sanitizeMileageKmDigits(raw);
     if (!text) return null;
     const num = Number(text);
-    if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0 || num > 9999999) return null;
+    if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0 || num > 2147483647) return null;
     return num;
   }
 

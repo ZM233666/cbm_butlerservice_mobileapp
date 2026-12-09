@@ -1,5 +1,6 @@
 /** H5 basicInfo 公里数（与 Django task_basic_fields 对齐） */
-const MAX_MILEAGE_KM = 9_999_999;
+/** 与 PostgreSQL integer 一致。库里没有 7 位检查。 */
+const MAX_MILEAGE_KM = 2147483647;
 
 function normalizeMileageKm(raw) {
   if (raw === null || raw === undefined || typeof raw === "boolean") return null;

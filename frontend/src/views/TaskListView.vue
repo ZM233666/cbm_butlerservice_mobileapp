@@ -44,9 +44,7 @@ import {
   decideDraftRestore,
   equipmentForSubmit,
   fillReferenceEquipment,
-  matchUniqueConfiguration,
   mileageInputFromTask,
-  mileageReadyToSubmit,
   referenceMileage,
   snapshotOf,
 } from '@/utils/vehicleArchive.js'
@@ -207,7 +205,6 @@ const basicTrainNo = computed(() => {
 const archiveMatch = ref<'unknown' | 'matched' | 'unmatched' | 'denied' | 'failed'>('unknown')
 const archiveDetail = ref<VehicleDetail | null>(null)
 const lastInspection = ref<NonNullable<VehicleDetail['inspection_summary']>['latest']>(null)
-const mileageConfirmed = ref(false)
 const archiveModel = ref('')
 const archiveConfigs = ref<Array<{ equipment_type?: string; pn?: string | null; sn?: string | null; is_current?: boolean; source?: string }>>([])
 const referenceRowIds = ref<Set<string>>(new Set())
@@ -231,26 +228,6 @@ const basicTrainModel = computed(() => {
       || '',
   ).trim()
   return explicit || EMPTY_FIELD
-})
-function archiveText(key: keyof VehicleDetail) {
-  const value = archiveDetail.value?.[key]
-  const text = String(value || '').trim()
-  return text || ''
-}
-const archiveReferenceLine = computed(() => {
-  if (archiveMatch.value !== 'matched') return ''
-  const belonging = [archiveText('bureau_name'), archiveText('depot_name')].filter(Boolean).join(' ')
-  const warrantyStart = archiveText('warranty_start')
-  const warrantyEnd = archiveText('warranty_end')
-  const warranty = warrantyStart || warrantyEnd ? `${warrantyStart || '未记录'} 至 ${warrantyEnd || '未记录'}` : ''
-  const parts = [
-    archiveModel.value ? `车型 ${archiveModel.value}` : '',
-    belonging ? `配属 ${belonging}` : '',
-    archiveText('oem_name') ? `制造商 ${archiveText('oem_name')}` : '',
-    archiveText('project_no') ? `项目 ${archiveText('project_no')}` : '',
-    warranty ? `质保 ${warranty}` : '',
-  ].filter(Boolean)
-  return parts.join(' · ')
 })
 const lastMileage = computed(() => referenceMileage(lastInspection.value || null))
 const archiveMileage = computed(() => mileageInputFromTask(archiveDetail.value?.archive_mileage_km))
@@ -337,7 +314,6 @@ function applyMileageFromDetail(task: TaskDetail | null | undefined) {
   const next = mileageInputFromTask(task?.mileageKm)
   if (!next) return
   mileageKmInput.value = next
-  mileageConfirmed.value = true
 }
 
 const homeRefreshStamp = ref(0)
@@ -502,22 +478,7 @@ function normalizeEquipmentRecord(raw: unknown): EquipmentRecord | null {
 }
 
 function buildEquipmentSubmitMap(records: Record<string, EquipmentRecord>) {
-  return equipmentForSubmit(records, [...referenceRowIds.value]) as Record<string, EquipmentRecord>
-}
-
-function confirmReference(rowId: string) {
-  const next = new Set(referenceRowIds.value)
-  next.delete(rowId)
-  referenceRowIds.value = next
-  persistTaskListCache()
-}
-
-function rowArchiveHint(row: GuidanceRow): string {
-  if (referenceRowIds.value.has(row.id)) return '参考值、待现场核对'
-  if (archiveMatch.value !== 'matched') return ''
-  const hit = matchUniqueConfiguration(`${row.description || ''}\n${row.imageNaming || ''}`, archiveConfigs.value)
-  if (hit.kind === 'ambiguous') return '档案无法唯一对应，请现场填写'
-  return ''
+  return equipmentForSubmit(records, []) as Record<string, EquipmentRecord>
 }
 
 function equipmentFieldLabel(key: GuidanceEquipmentFieldKey): string {
@@ -1080,12 +1041,6 @@ function focusMileageField() {
 
 function validateMileageForWork({ required = false }: { required?: boolean } = {}): boolean {
   if (!canEditWork.value) return true
-  const decision = mileageReadyToSubmit(mileageKmInput.value, mileageReferenceValue.value, mileageConfirmed.value)
-  if (!decision.ok && decision.reason === 'needs_confirm') {
-    toast('请先勾选“已核对此次里程”。上次检查里程已填入，核对后才能保存。', 'warn')
-    focusMileageField()
-    return false
-  }
   const n = normalizeMileageKmInput(mileageKmInput.value)
   if (n != null) return true
   if (!String(mileageKmInput.value || '').trim()) {
@@ -1105,9 +1060,6 @@ function onMileageKmInput(event: Event) {
   const next = sanitizeMileageKmDigits(el.value)
   if (el.value !== next) el.value = next
   mileageKmInput.value = next
-  const reference = mileageReferenceValue.value
-  if (!reference) return
-  mileageConfirmed.value = next !== reference
 }
 const isTaskRejected = computed(() => currentTaskStatus.value === 'rejected')
 const editRequestBtnText = computed(() => {
@@ -1831,7 +1783,6 @@ function applyLastMileageReference() {
   const next = mileageReferenceValue.value
   if (!next) return
   mileageKmInput.value = next
-  mileageConfirmed.value = false
 }
 
 function settleDraft(cached: Record<string, unknown> | null) {
@@ -1956,7 +1907,6 @@ async function hydrateTaskPage() {
 
   taskDetail.value = null
   mileageKmInput.value = ''
-  mileageConfirmed.value = false
   uploadRecords.value = {}
   issueRecords.value = {}
   equipmentRecords.value = {}
@@ -2964,8 +2914,6 @@ onUnmounted(() => {
           <p v-if="archiveMatch === 'unmatched'" class="tl-upload-optional-hint">未匹配车辆档案</p>
           <p v-else-if="archiveMatch === 'denied'" class="tl-upload-optional-hint">没有权限读取车辆档案</p>
           <p v-else-if="archiveMatch === 'failed'" class="tl-upload-optional-hint">车辆档案加载失败</p>
-          <p v-else-if="archiveMatch === 'matched' && archiveReferenceLine" class="tl-upload-optional-hint">当前档案参考：{{ archiveReferenceLine }}。这是当前档案，不是创建时冻结的快照。</p>
-          <p v-else-if="archiveMatch === 'matched' && archiveConfigs.length === 0" class="tl-upload-optional-hint">未提供当前配置</p>
           <div v-if="draftPrompt" class="tl-upload-optional-hint">
             <p>{{ draftPrompt === 'ask-legacy' ? '本地草稿无法确认是否仍与服务器一致。' : '服务器数据已变化，未合并本地草稿。' }}</p>
             <button type="button" @click="useLocalDraft">使用本地修改</button>
@@ -2974,18 +2922,6 @@ onUnmounted(() => {
           <div class="tl-basic__row"><dt>{{ t.depot }}</dt><dd><input class="tl-readonly" :value="basicServiceLocation" readonly /></dd></div>
           <div class="tl-basic__row"><dt>{{ t.maint }}</dt><dd><input class="tl-readonly" :value="basicMaintLabel" readonly /></dd></div>
           <div class="tl-basic__row"><dt>{{ t.deadline }}</dt><dd><input class="tl-readonly" :value="basicDeadline" readonly /></dd></div>
-          <div v-if="lastMileage.kind === 'value'" class="tl-basic__row">
-            <dt>上次检查里程</dt>
-            <dd>
-              <input class="tl-readonly" readonly :value="`${lastMileage.value} · ${lastMileage.completedAt || '完成日期未返回'} · ${lastMileage.taskNo}`" />
-            </dd>
-          </div>
-          <div v-else-if="!mileageInputFromTask(taskDetail?.mileageKm) && archiveMileage" class="tl-basic__row">
-            <dt>档案公里</dt>
-            <dd>
-              <input class="tl-readonly" readonly :value="`${archiveMileage} · 没有已完成检查里程，取车辆档案公里`" />
-            </dd>
-          </div>
           <div
             class="tl-basic__row"
             data-mileage-field
@@ -3006,10 +2942,6 @@ onUnmounted(() => {
                 :aria-required="canEditWork"
                 @input="onMileageKmInput"
               />
-              <label v-if="mileageReferenceValue && canEditWork" class="tl-upload-optional-hint">
-                <input v-model="mileageConfirmed" type="checkbox" />
-                已核对此次里程
-              </label>
             </dd>
           </div>
           <div class="tl-basic__row"><dt>{{ t.employee }}</dt><dd><input class="tl-readonly" :value="basicEmployeeId" readonly /></dd></div>
@@ -3132,13 +3064,6 @@ onUnmounted(() => {
                   v-if="rowNeedsEquipmentInputs(row)"
                   class="tl-equipment-fields tl-equipment-fields--card"
                 >
-                  <p v-if="rowArchiveHint(row)" class="tl-upload-optional-hint">{{ rowArchiveHint(row) }}</p>
-                  <button
-                    v-if="referenceRowIds.has(row.id) && canEditWork"
-                    type="button"
-                    class="tl-upload-add-more"
-                    @click="confirmReference(row.id)"
-                  >确认为现场核对结果</button>
                   <div class="tl-equipment-fields__pair">
                     <label
                       v-if="equipmentFlagsOf(row).materialNumber"

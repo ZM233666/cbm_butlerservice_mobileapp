@@ -28,25 +28,37 @@ function upper(value) {
   return text(value).toUpperCase();
 }
 
-function matchUniqueConfiguration(rowText, configs) {
-  const source = upper(rowText);
-  const found = EQUIPMENT_TYPES.filter((type) => source.includes(type.toUpperCase()));
-  const bareEbv = /EBV(?![AB])/.test(source);
-  if (bareEbv || found.length !== 1) {
-    return { kind: bareEbv || found.length > 1 ? "ambiguous" : "none" };
-  }
-  const equipmentType = found[0];
-  const rows = (Array.isArray(configs) ? configs : []).filter((row) => {
-    if (text(row && row.equipment_type) !== equipmentType) return false;
-    if (row && row.is_current === false) return false;
-    if (text(row && row.source).toLowerCase() === "inspection") return false;
-    return true;
+const EQUIPMENT_FAMILIES = [
+  { name: "EBV", members: ["EBVA", "EBVB"] },
+  { name: "LCDM", members: ["LCDMA", "LCDMB"] },
+];
+
+function currentRows(configs, types) {
+  const allowed = new Set(types);
+  return (Array.isArray(configs) ? configs : []).filter((row) => {
+    if (!allowed.has(text(row && row.equipment_type))) return false;
+    return !(row && row.is_current === false);
   });
+}
+
+function uniqueFromRows(rows, equipmentType) {
   if (rows.length !== 1) return { kind: rows.length ? "ambiguous" : "none" };
   const pn = text(rows[0].pn);
   const sn = text(rows[0].sn);
   if (!pn && !sn) return { kind: "none" };
-  return { kind: "unique", equipmentType, pn, sn };
+  return { kind: "unique", equipmentType: equipmentType || text(rows[0].equipment_type), pn, sn };
+}
+
+function matchUniqueConfiguration(rowText, configs) {
+  const source = upper(rowText);
+  const found = EQUIPMENT_TYPES.filter((type) => source.includes(type.toUpperCase()));
+  if (found.length > 1) return { kind: "ambiguous" };
+  if (found.length === 1) return uniqueFromRows(currentRows(configs, found), found[0]);
+  for (const family of EQUIPMENT_FAMILIES) {
+    if (!source.includes(family.name)) continue;
+    return uniqueFromRows(currentRows(configs, family.members), "");
+  }
+  return { kind: "none" };
 }
 
 function mileageInputFromTask(taskMileageKm) {

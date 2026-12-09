@@ -102,12 +102,17 @@ test("vehicle read requires a resolved task role and does not accept a bare toke
   assert.equal(canReadVehicleArchive({ employeeId: "1001", role: "guest" }), false);
 });
 
-test("inspection source is not a reference and saved identity stays", () => {
-  const configs = [
-    { equipment_type: "EBVA", pn: "OBS", sn: "OBS", is_current: true, source: "inspection" },
+test("one EBV position fills, two stay ambiguous, saved identity stays", () => {
+  const onlyA = [
+    { equipment_type: "EBVA", pn: "OBS", sn: "OBS", is_current: true, source: "excel_import" },
     { equipment_type: "IPM", pn: "NEW", sn: "NS", is_current: true, source: "excel_import" },
   ];
-  assert.equal(matchUniqueConfiguration("EBVA铭牌", configs).kind, "none");
+  const ebv = matchUniqueConfiguration("EBV基础信息检查或输入", onlyA);
+  assert.equal(ebv.kind, "unique");
+  assert.equal(ebv.pn, "OBS");
+  const both = onlyA.concat({ equipment_type: "EBVB", pn: "B", sn: "SB", is_current: true, source: "inspection" });
+  assert.equal(matchUniqueConfiguration("EBV基础信息检查或输入", both).kind, "ambiguous");
+  const configs = onlyA;
   const filled = fillReferenceEquipment(
     { saved: { materialNumber: "FIELD", serialNumber: "KEEP" }, ref: { materialNumber: "OLD", serialNumber: "OS" } },
     ["ref"],

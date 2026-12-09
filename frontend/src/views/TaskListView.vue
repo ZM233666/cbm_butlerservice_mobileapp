@@ -253,9 +253,11 @@ const archiveReferenceLine = computed(() => {
   return parts.join(' · ')
 })
 const lastMileage = computed(() => referenceMileage(lastInspection.value || null))
+const archiveMileage = computed(() => mileageInputFromTask(archiveDetail.value?.archive_mileage_km))
 const mileageReferenceValue = computed(() => {
   if (mileageInputFromTask(taskDetail.value?.mileageKm)) return ''
-  return lastMileage.value.kind === 'value' ? lastMileage.value.value || '' : ''
+  if (lastMileage.value.kind === 'value' && lastMileage.value.value) return lastMileage.value.value
+  return archiveMileage.value
 })
 const trainNoForTemplate = computed(() => {
   // 模板选择优先用完整车号（可识别 FXD1B 等 8 轴型号）
@@ -635,7 +637,7 @@ type SubtaskWorkStatus = 'done' | 'doing' | 'todo'
 
 function rowWorkStatus(row: GuidanceRow): SubtaskWorkStatus {
   if (isRowWorkComplete(row)) return 'done'
-  if (rowHasAnyProgress(row) || expandedRowId.value === row.id) return 'doing'
+  if (rowHasAnyProgress(row)) return 'doing'
   return 'todo'
 }
 
@@ -1826,8 +1828,9 @@ function applyConfigReference() {
 function applyLastMileageReference() {
   if (!canEditWork.value || mileageInputFromTask(taskDetail.value?.mileageKm)) return
   if (mileageKmInput.value) return
-  if (lastMileage.value.kind !== 'value' || !lastMileage.value.value) return
-  mileageKmInput.value = lastMileage.value.value
+  const next = mileageReferenceValue.value
+  if (!next) return
+  mileageKmInput.value = next
   mileageConfirmed.value = false
 }
 
@@ -2971,16 +2974,16 @@ onUnmounted(() => {
           <div class="tl-basic__row"><dt>{{ t.depot }}</dt><dd><input class="tl-readonly" :value="basicServiceLocation" readonly /></dd></div>
           <div class="tl-basic__row"><dt>{{ t.maint }}</dt><dd><input class="tl-readonly" :value="basicMaintLabel" readonly /></dd></div>
           <div class="tl-basic__row"><dt>{{ t.deadline }}</dt><dd><input class="tl-readonly" :value="basicDeadline" readonly /></dd></div>
-          <div v-if="lastMileage.kind !== 'none'" class="tl-basic__row">
+          <div v-if="lastMileage.kind === 'value'" class="tl-basic__row">
             <dt>上次检查里程</dt>
             <dd>
-              <input
-                v-if="lastMileage.kind === 'value'"
-                class="tl-readonly"
-                readonly
-                :value="`${lastMileage.value} · ${lastMileage.completedAt || '完成日期未返回'} · ${lastMileage.taskNo}`"
-              />
-              <input v-else class="tl-readonly" readonly :value="`最近一次已完成检查没有里程 · ${lastMileage.taskNo || ''}`" />
+              <input class="tl-readonly" readonly :value="`${lastMileage.value} · ${lastMileage.completedAt || '完成日期未返回'} · ${lastMileage.taskNo}`" />
+            </dd>
+          </div>
+          <div v-else-if="!mileageInputFromTask(taskDetail?.mileageKm) && archiveMileage" class="tl-basic__row">
+            <dt>档案公里</dt>
+            <dd>
+              <input class="tl-readonly" readonly :value="`${archiveMileage} · 没有已完成检查里程，取车辆档案公里`" />
             </dd>
           </div>
           <div

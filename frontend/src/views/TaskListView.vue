@@ -887,25 +887,24 @@ const incompleteInspectionRows = computed(() =>
   visibleRows.value.filter((row) => !row.recordOnly && !isIssueComplete(issueRecords.value[row.id])),
 )
 
+function equipmentIdentityExempt(rowId: string): boolean {
+  const rec = normalizeIssueRecord(issueRecords.value[rowId])
+  if (!rec) return false
+  if (rec.status === 'no_equipment') return true
+  return rec.status === 'abnormal' && normalizeAbnormalSeverity(rec.severity) === 'undetectable'
+}
+
 function missingEquipmentFieldsOf(row: GuidanceRow): GuidanceEquipmentFieldKey[] {
   if (!rowNeedsEquipmentInputs(row)) return []
-  // 「无此设备」时不要求填写物料信息
-  if (rowIssueStatus(row.id) === 'no_equipment') return []
+  if (equipmentIdentityExempt(row.id)) return []
   const flags = equipmentFlagsOf(row)
+  if (!flags.materialNumber && !flags.serialNumber) return []
+  const material = equipmentValue(row.id, 'materialNumber').trim()
+  const serial = equipmentValue(row.id, 'serialNumber').trim()
+  if (material || serial) return []
   const missing: GuidanceEquipmentFieldKey[] = []
-  if (referenceRowIds.value.has(row.id)) {
-    if (flags.materialNumber) missing.push('materialNumber')
-    if (flags.serialNumber) missing.push('serialNumber')
-  }
-  if (flags.materialNumber && !equipmentValue(row.id, 'materialNumber').trim()) {
-    missing.push('materialNumber')
-  }
-  if (flags.serialNumber && !equipmentValue(row.id, 'serialNumber').trim()) {
-    missing.push('serialNumber')
-  }
-  if (flags.overhaulOrManufactureDate && !equipmentValue(row.id, 'overhaulOrManufactureDate').trim()) {
-    missing.push('overhaulOrManufactureDate')
-  }
+  if (flags.materialNumber) missing.push('materialNumber')
+  if (flags.serialNumber) missing.push('serialNumber')
   return missing
 }
 

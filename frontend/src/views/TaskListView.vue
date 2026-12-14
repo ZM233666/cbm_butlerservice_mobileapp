@@ -170,6 +170,7 @@ const FLASH_CLEAR_MS = 2000
 let flashTimer: ReturnType<typeof setTimeout> | null = null
 let mileageFlashTimer: ReturnType<typeof setTimeout> | null = null
 const submitConfirmOpen = ref(false)
+const mileageConfirmOpen = ref(false)
 const abnormalitySummaryOpen = ref(false)
 const pendingSubmitAllowEmpty = ref(false)
 const submittingTask = ref(false)
@@ -2771,14 +2772,86 @@ async function executeTaskSubmit(allowEmptyUploads = false) {
   }
 }
 
-async function onSubmit() {
-  if (isViewOnly.value) return
-  if (!runSubmitGates()) return
+function continueSubmitAfterMileageConfirm() {
   if (!isSubmitReady.value) {
     submitConfirmOpen.value = true
     return
   }
   openAbnormalitySummary(false)
+}
+
+async function restoreRecordsAfterEditUnlock() {
+  const token = hydrateGeneration
+  referenceRowIds.value = new Set()
+  if (mainTaskId.value) {
+    try {
+      const detailData = await fetchTaskDetail(mainTaskId.value)
+      if (token !== hydrateGeneration) return
+      if (detailData?.task) {
+        taskDetail.value = detailData.task
+        applyMileageFromDetail(detailData.task)
+        if (
+          detailData.task.status === 'todo'
+          || detailData.task.status === 'doing'
+          || detailData.task.status === 'done'
+          || detailData.task.status === 'rejected'
+        ) {
+          currentTaskStatus.value = detailData.task.status
+        }
+      }
+    } catch { /* keep current page state */ }
+    try {
+      const latest = await fetchLatestTaskSubmit(mainTaskId.value)
+      if (token !== hydrateGeneration) return
+      if (latest && latest.found) {
+        const uploads = latest.uploads && typeof latest.uploads === 'object' ? latest.uploads : {}
+        const nextUploads: Record<string, { url: string; capture?: UploadResult['capture']; displayName?: string }> = {}
+        Object.entries(uploads).forEach(([slot, item]) => {
+          const url = String((item as { url?: string } | null)?.url || '').trim()
+          if (!url) return
+          const displayName = String((item as { displayName?: string } | null)?.displayName || '').trim()
+          nextUploads[slot] = {
+            url,
+            capture: (item as { capture?: UploadResult['capture'] } | null)?.capture,
+            ...(displayName ? { displayName } : {}),
+          }
+        })
+        uploadRecords.value = nextUploads
+        const issues = latest.issues && typeof latest.issues === 'object' ? latest.issues : {}
+        const nextIssues: Record<string, InspectionRecord> = {}
+        Object.entries(issues).forEach(([rowId, item]) => {
+          const rec = normalizeIssueRecord(item)
+          if (rec) nextIssues[rowId] = rec
+        })
+        issueRecords.value = nextIssues
+        const equipment = latest.equipment && typeof latest.equipment === 'object' ? latest.equipment : {}
+        const nextEquipment: Record<string, EquipmentRecord> = {}
+        Object.entries(equipment).forEach(([rowId, item]) => {
+          const rec = normalizeEquipmentRecord(item)
+          if (rec) nextEquipment[rowId] = rec
+        })
+        equipmentRecords.value = nextEquipment
+      }
+    } catch { /* ignore: keep existing records */ }
+  }
+  if (token !== hydrateGeneration) return
+  await loadArchiveForCurrentTrain(token)
+  persistTaskListCache()
+}
+
+async function onSubmit() {
+  if (isViewOnly.value) return
+  if (!runSubmitGates()) return
+  mileageConfirmOpen.value = true
+}
+
+async function confirmMileageForSubmit() {
+  if (!runSubmitGates()) {
+    mileageConfirmOpen.value = false
+    return
+  }
+  mileageConfirmOpen.value = false
+  continueSubmitAfterMileageConfirm()
 }
 
 async function confirmSubmitWithMissingUploads() {
@@ -2787,7 +2860,7 @@ async function confirmSubmitWithMissingUploads() {
     return
   }
   submitConfirmOpen.value = false
-    const hasAnyUpload = Object.values(uploadRecords.value).some((row) => String(row?.url || '').trim())
+  const hasAnyUpload = Object.values(uploadRecords.value).some((row) => String(row?.url || '').trim())
   openAbnormalitySummary(!hasAnyUpload)
 }
 
@@ -2835,6 +2908,7 @@ async function submitEditRequest() {
     if (movedToDoing) {
       currentTaskStatus.value = 'doing'
       editRequestOpen.value = false
+      await restoreRecordsAfterEditUnlock()
       if (requestSaved) {
         toast(lang.value === 'zh' ? '编辑申请已提交，任务状态已切换为 Doing' : 'Edit request submitted. Task moved to Doing.', 'success')
       } else {
@@ -3342,6 +3416,40 @@ onUnmounted(() => {
           <div class="tl-issue-actions">
             <button type="button" class="tl-issue-action tl-issue-action--ghost" @click="issueOpen = false">{{ t.issueCancel }}</button>
             <button type="button" class="tl-issue-action tl-issue-action--primary" @click="saveIssue">{{ t.issueSave }}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="mileageConfirmOpen"
+      class="tl-modal-backdrop"
+      role="presentation"
+      @click.self="mileageConfirmOpen = false"
+    >
+      <div
+        class="tl-modal tl-modal--issue"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="t.mileageConfirmTitle"
+      >
+        <div class="tl-modal__inner">
+          <h3>{{ t.mileageConfirmTitle }}</h3>
+          <p class="tl-issue-help">{{ t.mileageConfirmHelp }}</p>
+          <p class="tl-abnormality-summary__line">
+            <strong>{{ t.mileage }}：</strong>{{ mileageKmInput || '—' }}
+          </p>
+          <div class="tl-issue-actions">
+            <button
+              type="button"
+              class="tl-issue-action tl-issue-action--ghost"
+              @click="mileageConfirmOpen = false"
+            >{{ t.mileageConfirmBack }}</button>
+            <button
+              type="button"
+              class="tl-issue-action tl-issue-action--primary"
+              @click="confirmMileageForSubmit"
+            >{{ t.mileageConfirmOk }}</button>
           </div>
         </div>
       </div>

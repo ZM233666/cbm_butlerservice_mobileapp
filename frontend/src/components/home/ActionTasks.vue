@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { TaskCard, TaskStatusStore } from '@/types/task'
 import { useI18n } from '@/composables/useI18n'
 import { getDaysUntilDeadline, deadlineAlertLevel } from '@/composables/useDeadlineAlert'
+import { formatMaintLabel } from '@/utils/maint'
 
 const props = defineProps<{
   extraCards?: TaskCard[]
@@ -93,6 +94,15 @@ function getCardStatusByCard(card: TaskCard): 'todo' | 'doing' | 'done' | 'rejec
 
 function getDepot(_card: TaskCard) {
   return String(_card.depot || '').trim() || '-'
+}
+
+function getTrainNo(card: TaskCard) {
+  return String(card.trainNo || '').trim() || '-'
+}
+
+/** 统一副标题：车号 · 修程 · 地点 */
+function cardIdentityLine(card: TaskCard) {
+  return `${getTrainNo(card)} · ${formatMaintLabel(card.maint)} · ${getDepot(card)}`
 }
 
 function doneUploadText(card: TaskCard) {
@@ -356,7 +366,7 @@ watch(
           <span class="item-content">
             <span class="item-title">{{ card.meta }}</span>
             <span class="item-subtitle">
-              {{ card.title }} · {{ getDepot(card) }}
+              {{ cardIdentityLine(card) }}
               <template v-if="getCardRejected(card)"> · {{ (t as any).rejectedBtn || '已拒绝' }}</template>
               <template v-if="getCardStatusByCard(card) === 'done' && doneUploadText(card)">
                 · {{ doneUploadText(card) }}

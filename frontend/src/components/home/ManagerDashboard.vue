@@ -1,25 +1,44 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { fetchManagerDashboard } from '@/api/manager'
 import type {
   ManagerAssignment,
   ManagerDashboard,
   ManagerReport,
-  ManagerVehicle,
 } from '@/types/manager'
 import { useI18n } from '@/composables/useI18n'
-import MonthPicker from '@/components/common/MonthPicker.vue'
+import DatePicker from '@/components/common/DatePicker.vue'
 import { formatMaintLabel } from '@/utils/maint'
 
 type DashTab = 'mine' | 'all'
 type ProgressFilter = 'all' | 'done' | 'doing'
 
+function currentMonthKey(): string {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+}
+
+function monthBounds(month = currentMonthKey()): { from: string; to: string } {
+  const [yText, mText] = String(month || '').split('-')
+  const year = Number(yText)
+  const monthIndex = Number(mText) - 1
+  if (!Number.isFinite(year) || !Number.isFinite(monthIndex) || monthIndex < 0 || monthIndex > 11) {
+    return monthBounds(currentMonthKey())
+  }
+  const from = `${year}-${String(monthIndex + 1).padStart(2, '0')}-01`
+  const end = new Date(year, monthIndex + 1, 0)
+  const to = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`
+  return { from, to }
+}
+
 const { t } = useI18n()
 const router = useRouter()
 
-const activeTab = ref<DashTab>('mine')
-const month = ref(new Date().toISOString().slice(0, 7))
+const activeTab = ref<DashTab>('all')
+const initialRange = monthBounds()
+const dateFrom = ref(initialRange.from)
+const dateTo = ref(initialRange.to)
 const hintKey = ref('')
 const hintErr = ref(false)
 const progressFilter = ref<ProgressFilter>('all')
@@ -33,7 +52,6 @@ const progressDone = ref(0)
 const progressDoing = ref(0)
 const progressTotal = ref(0)
 const progressPct = ref(0)
-const vehicles = ref<ManagerVehicle[]>([])
 const reports = ref<ManagerReport[]>([])
 const tasks = ref<ManagerAssignment[]>([])
 
@@ -81,8 +99,22 @@ function managerStatusLabel(status: string): string {
   return t.value.tcStatusTodo
 }
 
+function normalizeRange() {
+  let from = String(dateFrom.value || '').trim()
+  let to = String(dateTo.value || '').trim()
+  if (from && to && from > to) {
+    const swap = from
+    from = to
+    to = swap
+    dateFrom.value = from
+    dateTo.value = to
+  }
+  return { from, to }
+}
+
 function applyData(data: ManagerDashboard) {
-  month.value = data.month || month.value
+  if (data.dateFrom) dateFrom.value = data.dateFrom
+  if (data.dateTo) dateTo.value = data.dateTo
   overviewTotal.value = data.overview?.total ?? 0
   overviewTodo.value = data.overview?.todo ?? 0
   overviewDoing.value = data.overview?.doing ?? 0
@@ -96,7 +128,6 @@ function applyData(data: ManagerDashboard) {
   progressDoing.value = dg
   progressTotal.value = total
   progressPct.value = pct
-  vehicles.value = data.vehiclesNeedService || []
   reports.value = data.reports || []
   const taskRows = Array.isArray(data.tasks) && data.tasks.length
     ? data.tasks
@@ -108,9 +139,13 @@ function applyData(data: ManagerDashboard) {
   })
 }
 
-async function load(m?: string) {
+async function load() {
+  const { from, to } = normalizeRange()
   try {
-    const data = await fetchManagerDashboard(m || month.value, activeTab.value)
+    const data = await fetchManagerDashboard(
+      { dateFrom: from || undefined, dateTo: to || undefined },
+      activeTab.value,
+    )
     applyData(data)
     hintKey.value = ''
     hintErr.value = false
@@ -129,7 +164,7 @@ async function load(m?: string) {
   }
 }
 
-async function onMonthChange() {
+async function onRangeChange() {
   hintKey.value = 'mgrHintRefreshing'
   hintErr.value = false
   progressFilter.value = 'all'
@@ -143,16 +178,114 @@ function setTab(tab: DashTab) {
 }
 
 function setProgressFilter(next: ProgressFilter) {
-  if (activeTab.value !== 'all') return
   progressFilter.value = progressFilter.value === next && next !== 'all' ? 'all' : next
 }
 
 function openReport(r: ManagerReport) {
   if (r.reportUrl) {
     window.open(r.reportUrl, '_blank', 'noopener,noreferrer')
+    closeReportMenu()
     return
   }
   window.alert(t.value.mgrReportNotReady)
+}
+
+type ReportMenuState = {
+  taskId: string
+  reports: ManagerReport[]
+  style: Record<string, string>
+}
+
+const reportMenu = ref<ReportMenuState | null>(null)
+
+function taskReports(row: ManagerAssignment): ManagerReport[] {
+  if (Array.isArray(row.reports) && row.reports.length) return row.reports
+  const url = String(row.reportUrl || '').trim()
+  if (!url) return []
+  return [
+    {
+      id: String(row.id || 'report'),
+      title: String(row.report || row.title || row.id || t.value.mgrReportsTitle),
+      reportUrl: url,
+      vehicleNo: row.vehicleNo,
+      status: row.status,
+    },
+  ]
+}
+
+function hasTaskReports(row: ManagerAssignment): boolean {
+  return normalizeStatus(row.status) === 'done' && taskReports(row).length > 0
+}
+
+function closeReportMenu() {
+  reportMenu.value = null
+}
+
+function toggleReportMenu(row: ManagerAssignment, event: MouseEvent) {
+  event.preventDefault()
+  event.stopPropagation()
+  const taskId = String(row.id || '').trim()
+  if (!taskId) return
+  if (reportMenu.value?.taskId === taskId) {
+    closeReportMenu()
+    return
+  }
+  const reports = taskReports(row)
+  if (!reports.length) {
+    window.alert(t.value.mgrNoTaskReports)
+    return
+  }
+  const btn = event.currentTarget as HTMLElement | null
+  const rect = btn?.getBoundingClientRect()
+  const panelWidth = Math.min(280, Math.max(200, window.innerWidth - 24))
+  let left = rect ? rect.right - panelWidth : 12
+  left = Math.max(12, Math.min(left, window.innerWidth - panelWidth - 12))
+  const top = rect ? rect.bottom + 6 : 72
+  reportMenu.value = {
+    taskId,
+    reports,
+    style: {
+      position: 'fixed',
+      top: `${Math.round(top)}px`,
+      left: `${Math.round(left)}px`,
+      width: `${Math.round(panelWidth)}px`,
+    },
+  }
+  void nextTick(() => {
+    // 若底部空间不足，翻转到按钮上方
+    const panel = document.querySelector('.manager-task-report-menu') as HTMLElement | null
+    if (!panel || !rect) return
+    const box = panel.getBoundingClientRect()
+    if (box.bottom > window.innerHeight - 8) {
+      const nextTop = Math.max(8, rect.top - box.height - 6)
+      reportMenu.value = {
+        ...reportMenu.value!,
+        style: {
+          ...reportMenu.value!.style,
+          top: `${Math.round(nextTop)}px`,
+        },
+      }
+    }
+  })
+}
+
+function onReportMenuPointerDown(e: PointerEvent) {
+  if (!reportMenu.value) return
+  const target = e.target as Node | null
+  const panel = document.querySelector('.manager-task-report-menu')
+  const btns = document.querySelectorAll('.manager-task-report__btn')
+  if (panel?.contains(target)) return
+  for (const btn of btns) {
+    if (btn.contains(target)) return
+  }
+  closeReportMenu()
+}
+
+function formatReportMeta(r: ManagerReport): string {
+  const when = String(r.createdAt || '').trim()
+  if (!when) return r.kind === 'docx' ? 'DOCX' : 'PDF'
+  const text = when.includes('T') ? when.replace('T', ' ').slice(0, 19) : when
+  return text
 }
 
 function taskLine(row: Pick<ManagerAssignment, 'vehicleNo' | 'maint' | 'assignedTo' | 'deadline'>): string {
@@ -196,25 +329,31 @@ function openTask(row: {
 }
 
 watch(activeTab, () => {
+  closeReportMenu()
   void load()
 })
 
-onMounted(() => load())
+watch(progressFilter, () => {
+  closeReportMenu()
+})
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onReportMenuPointerDown, true)
+  window.addEventListener('scroll', closeReportMenu, true)
+  window.addEventListener('resize', closeReportMenu)
+  void load()
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onReportMenuPointerDown, true)
+  window.removeEventListener('scroll', closeReportMenu, true)
+  window.removeEventListener('resize', closeReportMenu)
+})
 </script>
 
 <template>
   <section class="manager-board manager-board--ios-home" :aria-label="sectionTitle">
     <div class="manager-board__tabs" role="tablist" :aria-label="t.mgrTabsLabel">
-      <button
-        type="button"
-        role="tab"
-        class="manager-board__tab"
-        :class="{ 'is-active': activeTab === 'mine' }"
-        :aria-selected="activeTab === 'mine'"
-        @click="setTab('mine')"
-      >
-        {{ t.mgrTitle }}
-      </button>
       <button
         type="button"
         role="tab"
@@ -225,17 +364,45 @@ onMounted(() => load())
       >
         {{ t.mgrAllTitle }}
       </button>
+      <button
+        type="button"
+        role="tab"
+        class="manager-board__tab"
+        :class="{ 'is-active': activeTab === 'mine' }"
+        :aria-selected="activeTab === 'mine'"
+        @click="setTab('mine')"
+      >
+        {{ t.mgrTitle }}
+      </button>
     </div>
 
     <div class="manager-board__head">
       <div class="manager-board__title-wrap">
         <h2 class="manager-board__title">{{ sectionTitle }}</h2>
-        <p class="manager-board__subtitle">{{ t.mgrSubtitle }}</p>
+        <p v-if="t.mgrSubtitle" class="manager-board__subtitle">{{ t.mgrSubtitle }}</p>
       </div>
-      <label class="manager-board__month-picker">
-        <span>{{ t.mgrMonth }}</span>
-        <MonthPicker v-model="month" @change="onMonthChange" />
-      </label>
+      <div class="manager-board__range-picker">
+        <span>{{ t.mgrDateRange }}</span>
+        <div class="manager-board__range-inputs">
+          <DatePicker
+            v-model="dateFrom"
+            compact
+            size="sm"
+            span-parent-selector=".manager-board__range-inputs"
+            :placeholder="t.mgrDateFrom"
+            @change="onRangeChange"
+          />
+          <span class="manager-board__range-sep" aria-hidden="true">–</span>
+          <DatePicker
+            v-model="dateTo"
+            compact
+            size="sm"
+            span-parent-selector=".manager-board__range-inputs"
+            :placeholder="t.mgrDateTo"
+            @change="onRangeChange"
+          />
+        </div>
+      </div>
     </div>
 
     <div class="manager-board__cards">
@@ -259,9 +426,8 @@ onMounted(() => load())
         <div class="manager-progress__stats">
           <button
             type="button"
-            class="manager-progress__stat"
-            :class="{ 'is-active': activeTab === 'all' && progressFilter === 'done', 'is-clickable': activeTab === 'all' }"
-            :disabled="activeTab !== 'all'"
+            class="manager-progress__stat is-clickable"
+            :class="{ 'is-active': progressFilter === 'done' }"
             @click="setProgressFilter('done')"
           >
             <span class="manager-progress__stat-label">{{ t.mgrDone }}</span>
@@ -269,9 +435,8 @@ onMounted(() => load())
           </button>
           <button
             type="button"
-            class="manager-progress__stat"
-            :class="{ 'is-active': activeTab === 'all' && progressFilter === 'doing', 'is-clickable': activeTab === 'all' }"
-            :disabled="activeTab !== 'all'"
+            class="manager-progress__stat is-clickable"
+            :class="{ 'is-active': progressFilter === 'doing' }"
             @click="setProgressFilter('doing')"
           >
             <span class="manager-progress__stat-label">{{ t.mgrDoing }}</span>
@@ -279,9 +444,8 @@ onMounted(() => load())
           </button>
           <button
             type="button"
-            class="manager-progress__stat"
-            :class="{ 'is-active': activeTab === 'all' && progressFilter === 'all', 'is-clickable': activeTab === 'all' }"
-            :disabled="activeTab !== 'all'"
+            class="manager-progress__stat is-clickable"
+            :class="{ 'is-active': progressFilter === 'all' }"
             @click="setProgressFilter('all')"
           >
             <span class="manager-progress__stat-label">{{ t.mgrTotal }}</span>
@@ -295,42 +459,64 @@ onMounted(() => load())
       </div>
     </div>
 
-    <div v-if="activeTab === 'mine'" class="manager-board__panel">
-      <h3 class="manager-board__panel-title">{{ t.mgrVehiclesNeedService }}</h3>
-      <ul class="manager-list">
-        <li v-if="!vehicles.length" class="manager-list__empty">{{ t.mgrNoVehicles }}</li>
-        <li
-          v-for="v in vehicles"
-          :key="v.id || v.vehicleNo"
-          class="manager-list__item manager-list__item--action"
-        >
-          <button type="button" class="manager-task-btn" @click="openTask(v)">
-            <strong>{{ taskLine(v) }}</strong>
-            <span>{{ v.id || '-' }} · {{ managerStatusLabel(v.status || '') }}</span>
-          </button>
-        </li>
-      </ul>
-    </div>
-
-    <div v-else class="manager-board__panel">
+    <div class="manager-board__panel manager-board__panel--scroll-list">
       <h3 class="manager-board__panel-title">{{ t.mgrTaskListTitle }}</h3>
-      <ul class="manager-list">
+      <ul class="manager-list manager-list--fixed">
         <li v-if="!filteredTasks.length" class="manager-list__empty">{{ t.mgrNoTasks }}</li>
         <li v-for="row in filteredTasks" :key="row.id" class="manager-list__item manager-list__item--action">
-          <button type="button" class="manager-task-btn" @click="openTask(row)">
-            <strong>{{ taskLine(row) }}</strong>
-            <span>{{ row.id }} · {{ managerStatusLabel(row.status) }}</span>
-          </button>
+          <div class="manager-task-row">
+            <button type="button" class="manager-task-btn" @click="openTask(row)">
+              <strong>{{ taskLine(row) }}</strong>
+              <span>{{ row.id }} · {{ managerStatusLabel(row.status) }}</span>
+            </button>
+            <button
+              v-if="hasTaskReports(row)"
+              type="button"
+              class="manager-task-report__btn"
+              :class="{ 'is-open': reportMenu?.taskId === row.id }"
+              :aria-label="t.mgrOpenTaskReport"
+              :aria-expanded="reportMenu?.taskId === row.id ? 'true' : 'false'"
+              @click="toggleReportMenu(row, $event)"
+            >
+              <svg class="manager-task-report__icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm0 2.5L18.5 9H14zM8 13h8v1.5H8zm0 3h8v1.5H8zm0-6h5v1.5H8z"
+                />
+              </svg>
+            </button>
+          </div>
         </li>
       </ul>
     </div>
 
-    <div class="manager-board__panel">
+    <div
+      v-if="reportMenu"
+      class="manager-task-report-menu"
+      :style="reportMenu.style"
+      role="listbox"
+      :aria-label="t.mgrPickTaskReport"
+    >
+      <p class="manager-task-report-menu__title">{{ t.mgrPickTaskReport }}</p>
+      <button
+        v-for="(rep, idx) in reportMenu.reports"
+        :key="`${rep.id}-${idx}`"
+        type="button"
+        class="manager-task-report-menu__item"
+        role="option"
+        @click="openReport(rep)"
+      >
+        <strong>{{ rep.title || `${t.mgrReportVersion} ${idx + 1}` }}</strong>
+        <span>{{ formatReportMeta(rep) }}</span>
+      </button>
+    </div>
+
+    <div class="manager-board__panel manager-board__panel--scroll-list">
       <h3 class="manager-board__panel-title">{{ t.mgrReportsTitle }}</h3>
-      <ul class="manager-list">
-        <li v-if="!(activeTab === 'all' ? filteredReports : reports).length" class="manager-list__empty">{{ t.mgrNoReports }}</li>
+      <ul class="manager-list manager-list--fixed">
+        <li v-if="!filteredReports.length" class="manager-list__empty">{{ t.mgrNoReports }}</li>
         <li
-          v-for="r in (activeTab === 'all' ? filteredReports : reports)"
+          v-for="r in filteredReports"
           :key="r.id"
           class="manager-list__item"
         >

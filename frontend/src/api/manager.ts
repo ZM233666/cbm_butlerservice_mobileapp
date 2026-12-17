@@ -2,11 +2,21 @@ import { apiGet, apiPost } from './client'
 import type { ManagerAssignment, ManagerDashboard } from '@/types/manager'
 import { cachedRequest, clearRequestCache } from './requestCache'
 
-export function fetchManagerDashboard(month?: string, scope: 'mine' | 'all' = 'mine'): Promise<ManagerDashboard> {
+export function fetchManagerDashboard(
+  query: string | { month?: string; dateFrom?: string; dateTo?: string } = {},
+  scope: 'mine' | 'all' = 'all',
+): Promise<ManagerDashboard> {
+  const src = typeof query === 'string' ? { month: query } : (query || {})
   const params: Record<string, string> = {}
+  const month = String(src.month || '').trim()
+  const dateFrom = String(src.dateFrom || '').trim()
+  const dateTo = String(src.dateTo || '').trim()
   if (month) params.month = month
+  if (dateFrom) params.dateFrom = dateFrom
+  if (dateTo) params.dateTo = dateTo
   if (scope) params.scope = scope
-  const cacheKey = `manager-dashboard:${scope || 'mine'}:${month || 'current'}`
+  const rangeKey = dateFrom || dateTo ? `${dateFrom}:${dateTo}` : (month || 'current')
+  const cacheKey = `manager-dashboard:${scope || 'all'}:${rangeKey}`
   return cachedRequest(cacheKey, () => apiGet<ManagerDashboard>('/api/manager/dashboard', params), 60_000)
 }
 

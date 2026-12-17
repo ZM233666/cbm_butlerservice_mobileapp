@@ -32,6 +32,7 @@ export interface ManagerReport {
   reportUrl?: string
   createdAt?: string
   updatedAt?: string
+  kind?: string
 }
 
 export interface ManagerAssignment {
@@ -48,6 +49,10 @@ export interface ManagerAssignment {
   deadline: string
   createdAt?: string
   updatedAt?: string
+  report?: string
+  reportUrl?: string
+  /** 该任务历次生成的报告版本（新→旧） */
+  reports?: ManagerReport[]
 }
 
 export interface ManagerProgress {
@@ -60,6 +65,8 @@ export interface ManagerProgress {
 export interface ManagerDashboard {
   ok: boolean
   month: string
+  dateFrom?: string
+  dateTo?: string
   scope?: 'mine' | 'all' | string
   overview: ManagerOverview
   monthlyServiceTotal: number

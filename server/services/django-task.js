@@ -232,11 +232,16 @@ async function postTaskDraftToDb(body, token, projectRoot) {
   });
 }
 
-async function fetchManagerDashboardFromDb(month, token, scope) {
+async function fetchManagerDashboardFromDb(query, token, scope) {
   const qs = new URLSearchParams();
-  const monthQ = String(month || "").trim();
-  const scopeQ = String(scope || "").trim().toLowerCase();
+  const src = query && typeof query === "object" ? query : { month: query };
+  const monthQ = String(src.month || "").trim();
+  const dateFromQ = String(src.dateFrom || src.date_from || "").trim();
+  const dateToQ = String(src.dateTo || src.date_to || "").trim();
+  const scopeQ = String(scope || src.scope || "").trim().toLowerCase();
   if (monthQ) qs.set("month", monthQ);
+  if (dateFromQ) qs.set("dateFrom", dateFromQ);
+  if (dateToQ) qs.set("dateTo", dateToQ);
   if (scopeQ) qs.set("scope", scopeQ);
   const text = qs.toString();
   return fetchDjangoJson(`/api/business/task/h5/manager/dashboard/${text ? `?${text}` : ""}`, { token });

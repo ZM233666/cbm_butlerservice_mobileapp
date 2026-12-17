@@ -1896,12 +1896,15 @@ app.get("/api/manager/dashboard", async (req, res) => {
     return res.status(403).json({ ok: false, error: "forbidden" });
   }
   const month = String(req.query.month || "").trim();
-  const scope = String(req.query.scope || "mine").trim().toLowerCase() || "mine";
+  const dateFrom = String(req.query.dateFrom || req.query.date_from || "").trim();
+  const dateTo = String(req.query.dateTo || req.query.date_to || "").trim();
+  const scope = String(req.query.scope || "all").trim().toLowerCase() || "all";
   try {
     const token = authFromRequest(req);
+    const rangeKey = dateFrom || dateTo ? `${dateFrom || ""}:${dateTo || ""}` : (month || "current");
     const dashboard = await djangoApiCache.getOrLoad(
-      `manager-dashboard:${String(actor.employeeId || "").trim()}:${scope}:${month || "current"}`,
-      () => fetchManagerDashboardFromDb(month, token, scope),
+      `manager-dashboard:${String(actor.employeeId || "").trim()}:${scope}:${rangeKey}`,
+      () => fetchManagerDashboardFromDb({ month, dateFrom, dateTo }, token, scope),
       cfg.apiCacheManagerDashboardTtlMs,
     );
     return res.json({ ok: true, ...(dashboard && typeof dashboard === "object" ? dashboard : {}) });

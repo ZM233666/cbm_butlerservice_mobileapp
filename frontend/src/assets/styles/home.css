@@ -2472,6 +2472,13 @@ button.my-info-row.my-info-row--action {
     0 6px 16px rgba(15, 23, 42, 0.06);
 }
 
+/* 时间范围控件较宽：标题与选择器改为上下排布，避免标题被挤成竖排 */
+.manager-board__head:has(.manager-board__range-picker) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.7rem;
+}
+
 .manager-board__title-wrap {
   min-width: 0;
   display: grid;
@@ -2492,6 +2499,54 @@ button.my-info-row.my-info-row--action {
   font-weight: 650;
   text-align: right;
   letter-spacing: 0.01em;
+}
+
+.manager-board__range-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.6rem;
+  width: 100%;
+  min-width: 0;
+  padding-top: 0.48rem;
+  border-top: 1px solid rgba(203, 213, 225, 0.7);
+}
+
+.manager-board__range-picker > span {
+  font-size: 0.6rem;
+  color: #64748b;
+  font-weight: 650;
+  text-align: left;
+  letter-spacing: 0.01em;
+  flex-shrink: 0;
+}
+
+.manager-board__range-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.28rem;
+  width: min(100%, 14.5rem);
+  margin-left: auto;
+  flex: 0 1 14.5rem;
+}
+
+.manager-board__range-inputs .dp {
+  min-width: 0;
+  width: 100%;
+}
+
+.manager-board__range-picker .dp__control {
+  border-color: #b9c9dc;
+}
+
+.manager-board__range-sep {
+  color: #94a3b8;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0 0.02rem;
 }
 
 .manager-board__month-picker input[type="month"] {
@@ -2591,6 +2646,70 @@ button.my-info-row.my-info-row--action {
   padding: 0;
   display: grid;
   gap: 0.4rem;
+}
+
+/* 任务列表 / 已完成报告：外层卡片与列表区高度固定（约 3.5 条），不随条数伸缩 */
+.manager-board__panel--scroll-list {
+  --mgr-list-row: 3.2rem;
+  --mgr-list-gap: 0.4rem;
+  --mgr-list-viewport: calc(var(--mgr-list-row) * 3.5 + var(--mgr-list-gap) * 3);
+}
+
+.manager-list--fixed {
+  height: var(--mgr-list-viewport);
+  min-height: var(--mgr-list-viewport);
+  max-height: var(--mgr-list-viewport);
+  align-content: start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 0.1rem;
+  scrollbar-gutter: stable;
+  box-sizing: border-box;
+}
+
+.manager-list--fixed > .manager-list__item,
+.manager-list--fixed > .manager-list__item--action {
+  height: var(--mgr-list-row);
+  min-height: var(--mgr-list-row);
+  max-height: var(--mgr-list-row);
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.manager-list--fixed .manager-task-btn,
+.manager-list--fixed .manager-report-btn {
+  height: 100%;
+  min-height: 0;
+  padding: 0.42rem 0.58rem;
+  box-sizing: border-box;
+  justify-content: center;
+}
+
+.manager-list--fixed .manager-task-btn strong,
+.manager-list--fixed .manager-report-btn strong,
+.manager-list--fixed .manager-task-btn span,
+.manager-list--fixed .manager-report-btn span {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manager-list--fixed .manager-list__empty {
+  height: 100%;
+  min-height: var(--mgr-list-viewport);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  padding: 0;
 }
 
 .manager-list__item {
@@ -2708,8 +2827,18 @@ button.manager-progress__stat:focus-visible {
   overflow: hidden;
 }
 
-.manager-task-btn {
+.manager-task-row {
+  display: flex;
+  align-items: stretch;
   width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+.manager-task-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -2733,6 +2862,107 @@ button.manager-progress__stat:focus-visible {
   outline: 2px solid #00467f;
   outline-offset: 2px;
   border-radius: 0.45rem;
+}
+
+.manager-task-report__btn {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 2.05rem;
+  height: 2.05rem;
+  margin: 0 0.35rem 0 0;
+  padding: 0;
+  border: 1px solid rgba(184, 137, 46, 0.35);
+  border-radius: 0.65rem;
+  background: linear-gradient(180deg, rgba(232, 197, 106, 0.22), #fff);
+  color: #8a641f;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.manager-task-report__btn.is-open,
+.manager-task-report__btn:hover {
+  border-color: rgba(184, 137, 46, 0.55);
+  background: linear-gradient(180deg, rgba(232, 197, 106, 0.38), #fff);
+  color: #6b4d14;
+}
+
+.manager-task-report__btn:focus-visible {
+  outline: 2px solid rgba(212, 168, 75, 0.45);
+  outline-offset: 1px;
+}
+
+.manager-task-report__icon {
+  width: 1.1rem;
+  height: 1.1rem;
+  display: block;
+}
+
+.manager-task-report-menu {
+  z-index: 10200;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+  padding: 0.45rem;
+  box-sizing: border-box;
+  max-height: min(50vh, 16rem);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.manager-task-report-menu__title {
+  margin: 0 0 0.35rem;
+  padding: 0.15rem 0.35rem 0.3rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #64748b;
+  letter-spacing: 0.01em;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.manager-task-report-menu__item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.12rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 0.45rem 0.4rem;
+  margin: 0;
+  color: #0f172a;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.manager-task-report-menu__item strong {
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.3;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manager-task-report-menu__item span {
+  font-size: 0.66rem;
+  color: #64748b;
+}
+
+.manager-task-report-menu__item:hover,
+.manager-task-report-menu__item:focus-visible {
+  background: #f8fafc;
+}
+
+.manager-task-report-menu__item:focus-visible {
+  outline: 2px solid rgba(212, 168, 75, 0.4);
+  outline-offset: 0;
 }
 
 .manager-progress__fill {
@@ -3034,6 +3264,10 @@ button.manager-progress__stat:focus-visible {
     flex-direction: column;
     gap: 0.6rem;
     padding: 0.72rem 0.75rem;
+  }
+
+  .manager-board__head:has(.manager-board__range-picker) {
+    align-items: stretch;
   }
 
   .manager-board__month-picker {

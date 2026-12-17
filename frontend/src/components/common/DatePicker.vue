@@ -2,14 +2,26 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from '@/composables/useI18n'
 
-const props = defineProps<{
-  modelValue: string
-  /** 不传则允许历史日期（默认 2000-01-01）；任务截止日期等请显式传今天 */
-  min?: string
-  max?: string
-  placeholder?: string
-  disabled?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    modelValue: string
+    /** 不传则允许历史日期（默认 2000-01-01）；任务截止日期等请显式传今天 */
+    min?: string
+    max?: string
+    placeholder?: string
+    disabled?: boolean
+    /** 紧凑展示（短日期文案 + 小尺寸控件），随语言切换格式 */
+    compact?: boolean
+    size?: 'md' | 'sm'
+    /** 日历面板对齐到最近匹配祖先的完整宽度（如起止日期整行） */
+    spanParentSelector?: string
+  }>(),
+  {
+    compact: false,
+    size: 'md',
+    spanParentSelector: '',
+  },
+)
 
 const emit = defineEmits<{
   (e: 'update:modelValue', v: string): void
@@ -54,8 +66,38 @@ function compareIso(a: string, b: string): number {
 const open = ref(false)
 const rootEl = ref<HTMLElement | null>(null)
 const panelEl = ref<HTMLElement | null>(null)
+const panelStyle = ref<Record<string, string>>({})
+const panelSpanned = ref(false)
 const activeYear = ref(new Date().getFullYear())
 const activeMonth = ref(new Date().getMonth() + 1)
+
+function clearPanelSpan() {
+  panelSpanned.value = false
+  panelStyle.value = {}
+}
+
+function syncPanelSpan() {
+  const selector = String(props.spanParentSelector || '').trim()
+  const root = rootEl.value
+  if (!selector || !root || !open.value) {
+    clearPanelSpan()
+    return
+  }
+  const parent = root.closest(selector) as HTMLElement | null
+  if (!parent) {
+    clearPanelSpan()
+    return
+  }
+  const rect = parent.getBoundingClientRect()
+  panelSpanned.value = true
+  panelStyle.value = {
+    position: 'fixed',
+    left: `${Math.round(rect.left)}px`,
+    width: `${Math.round(rect.width)}px`,
+    right: 'auto',
+    top: `${Math.round(rect.bottom + 6)}px`,
+  }
+}
 
 const current = computed(() => (isDateValue(props.modelValue) ? props.modelValue : ''))
 const minDate = computed(() => {
@@ -73,10 +115,20 @@ const WEEKDAYS_ZH = ['日', '一', '二', '三', '四', '五', '六'] as const
 const WEEKDAYS_EN = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const
 
 const displayText = computed(() => {
-  if (!current.value) return props.placeholder || (lang.value === 'zh' ? '请选择日期' : 'Select date')
+  if (!current.value) {
+    return props.placeholder || (lang.value === 'zh' ? '请选择日期' : 'Select date')
+  }
   const parsed = parseIsoDate(current.value)
   if (!parsed) return current.value
-  if (lang.value === 'zh') return `${parsed.year}年${parsed.month}月${parsed.day}日`
+  if (lang.value === 'zh') {
+    // 紧凑：26年12月1日；完整：2026年12月1日
+    const yearText = props.compact ? String(parsed.year).slice(2) : String(parsed.year)
+    return `${yearText}年${parsed.month}月${parsed.day}日`
+  }
+  // 紧凑：Dec 1, '26；完整：Dec 1, 2026
+  if (props.compact) {
+    return `${MONTHS_EN[parsed.month - 1]} ${parsed.day}, '${String(parsed.year).slice(2)}`
+  }
   return `${MONTHS_EN[parsed.month - 1]} ${parsed.day}, ${parsed.year}`
 })
 
@@ -198,8 +250,9 @@ function openPanel() {
 function onDocPointerDown(e: PointerEvent) {
   if (!open.value) return
   const root = rootEl.value
-  if (!root) return
-  if (root.contains(e.target as Node)) return
+  const panel = panelEl.value
+  const target = e.target as Node
+  if (root?.contains(target) || panel?.contains(target)) return
   close()
 }
 
@@ -208,25 +261,44 @@ function onDocKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') close()
 }
 
+function onViewportChange() {
+  if (!open.value) return
+  syncPanelSpan()
+}
+
 watch(open, (v) => {
   if (v) {
     document.addEventListener('pointerdown', onDocPointerDown, true)
     document.addEventListener('keydown', onDocKeydown, true)
-    nextTick(() => panelEl.value?.querySelector<HTMLElement>('[data-day-btn="1"]')?.focus())
+    window.addEventListener('resize', onViewportChange, { passive: true })
+    window.addEventListener('scroll', onViewportChange, true)
+    nextTick(() => {
+      syncPanelSpan()
+      panelEl.value?.querySelector<HTMLElement>('[data-day-btn="1"]')?.focus()
+    })
   } else {
     document.removeEventListener('pointerdown', onDocPointerDown, true)
     document.removeEventListener('keydown', onDocKeydown, true)
+    window.removeEventListener('resize', onViewportChange)
+    window.removeEventListener('scroll', onViewportChange, true)
+    clearPanelSpan()
   }
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocPointerDown, true)
   document.removeEventListener('keydown', onDocKeydown, true)
+  window.removeEventListener('resize', onViewportChange)
+  window.removeEventListener('scroll', onViewportChange, true)
 })
 </script>
 
 <template>
-  <div ref="rootEl" class="dp" :class="{ 'is-open': open, 'is-disabled': disabled }">
+  <div
+    ref="rootEl"
+    class="dp"
+    :class="{ 'is-open': open, 'is-disabled': disabled, 'dp--sm': size === 'sm' || compact }"
+  >
     <button
       type="button"
       class="dp__control"
@@ -238,7 +310,15 @@ onBeforeUnmount(() => {
       <span class="dp__chev" aria-hidden="true">▾</span>
     </button>
 
-    <div v-if="open" ref="panelEl" class="dp__panel" role="dialog" :aria-label="t.dpPickDate">
+    <div
+      v-if="open"
+      ref="panelEl"
+      class="dp__panel"
+      :class="{ 'dp__panel--span': panelSpanned }"
+      :style="panelStyle"
+      role="dialog"
+      :aria-label="t.dpPickDate"
+    >
       <div class="dp__nav">
         <button type="button" class="dp__nav-btn" :disabled="!canGoPrev" @click="prevMonth">‹</button>
         <p class="dp__nav-label">{{ headerLabel }}</p>
@@ -283,6 +363,7 @@ onBeforeUnmount(() => {
   border: 1px solid #cbd5e1;
   padding: 0.35rem 0.65rem;
   font: inherit;
+  font-size: 0.9rem;
   background: #fff;
   color: #0f172a;
   display: flex;
@@ -291,9 +372,24 @@ onBeforeUnmount(() => {
   gap: 0.5rem;
   cursor: pointer;
 }
+.dp--sm .dp__control {
+  min-height: 1.85rem;
+  padding: 0.18rem 0.42rem;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  font-weight: 650;
+  gap: 0.28rem;
+}
 .dp.is-disabled .dp__control { opacity: 0.6; cursor: not-allowed; }
+.dp__value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .dp__value.is-placeholder { color: #64748b; }
-.dp__chev { color: #475569; font-size: 0.9rem; }
+.dp__chev { color: #475569; font-size: 0.9rem; flex-shrink: 0; }
+.dp--sm .dp__chev { font-size: 0.68rem; }
 
 .dp__panel {
   position: absolute;
@@ -307,6 +403,11 @@ onBeforeUnmount(() => {
   z-index: 10100;
   overflow: hidden;
   padding: 0.5rem 0.55rem 0.45rem;
+  box-sizing: border-box;
+}
+.dp__panel--span {
+  /* left/width/top 由 JS 按起止日期整行写入 */
+  min-width: 0;
 }
 
 .dp__nav {

@@ -1763,7 +1763,9 @@ function applyLocalDraft(local: Record<string, unknown>) {
 }
 
 function applyConfigReference() {
-  if (!canEditWork.value || archiveMatch.value !== 'matched') return
+  // 进行中可编辑，或经理只读查看，都回填最近一次物料号 / 序列号 / 大修日期
+  if (archiveMatch.value !== 'matched') return
+  if (!canEditWork.value && !isViewOnly.value) return
   const rows = guidanceRows.value.map((row) => ({
     id: row.id,
     text: `${row.description || ''}\n${row.imageNaming || ''}`,
@@ -1785,8 +1787,10 @@ function applyConfigReference() {
 }
 
 function applyLastMileageReference() {
-  if (!canEditWork.value || mileageInputFromTask(taskDetail.value?.mileageKm)) return
+  // 本任务已有公里数则保留；进行中可编辑，或经理只读查看，都回填最近一次已记录公里数
+  if (mileageInputFromTask(taskDetail.value?.mileageKm)) return
   if (mileageKmInput.value) return
+  if (!canEditWork.value && !isViewOnly.value) return
   const next = mileageReferenceValue.value
   if (!next) return
   mileageKmInput.value = next

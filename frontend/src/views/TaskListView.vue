@@ -270,7 +270,7 @@ const hasServerBoundMaint = computed(() => {
 const hasEffectiveMaint = computed(() => isValidMaintValue(maintType.value))
 
 const isAwaitingMaintSelection = computed(() =>
-  !hasServerBoundMaint.value && (currentTaskStatus.value === 'todo' || currentTaskStatus.value === 'rejected'),
+  !hasServerBoundMaint.value && currentTaskStatus.value === 'todo',
 )
 
 const canSelectMaintOnAccept = computed(() => !isViewOnly.value && isAwaitingMaintSelection.value)
@@ -2698,8 +2698,16 @@ async function onReject() {
     return
   }
   currentTaskStatus.value = 'rejected'
+  if (taskDetail.value) {
+    taskDetail.value = {
+      ...taskDetail.value,
+      employeeId: '',
+      status: 'rejected',
+    }
+  }
+  clearTaskListCache()
   homeRefreshStamp.value = Date.now()
-  toast((t.value as any).rejected || (lang.value === 'zh' ? '已拒绝，该任务仍保留在 To Do' : 'Rejected. Task stays in To Do'), 'info')
+  toast((t.value as any).rejected || (lang.value === 'zh' ? '已拒绝，该任务已返还给派发经理' : 'Rejected. Task returned to the assigning manager'), 'info')
   await wait(700)
   router.push({ path: '/', query: { refresh: String(homeRefreshStamp.value) } })
 }
@@ -3488,7 +3496,6 @@ onUnmounted(() => {
           </template>
           <template v-else-if="isTaskRejected">
             <p class="tl-reject-hint">{{ (t as any).rejectedHint }}</p>
-            <button type="button" class="tl-btn tl-btn--primary tl-btn--full" @click="onAccept">{{ (t as any).accept || 'Accept' }}</button>
           </template>
           <template v-else-if="isTaskTodo">
             <button type="button" class="tl-btn tl-btn--secondary" @click="onReject">{{ (t as any).reject || 'Reject' }}</button>

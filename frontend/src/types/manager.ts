@@ -12,6 +12,7 @@ export interface ManagerOverview {
   todo: number
   doing: number
   done: number
+  rejected?: number
 }
 
 export interface ManagerVehicle {
@@ -45,7 +46,9 @@ export interface ManagerAssignment {
   requiresSpecialWorkCertificate?: boolean
   requiredCertificateName?: string
   assignedTo?: { name?: string; employeeId?: string }
+  createdBy?: { name?: string; employeeId?: string }
   status: string
+  rejected?: boolean
   deadline: string
   createdAt?: string
   updatedAt?: string

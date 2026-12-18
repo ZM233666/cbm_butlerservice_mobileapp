@@ -1406,8 +1406,21 @@ app.post("/api/task-status", async (req, res) => {
   }
   try {
     const token = authFromRequest(req);
-    const data = await postTaskStatusToDb(req.body, token);
+    const upstreamBody =
+      effectiveStatus === "rejected"
+        ? {
+            ...(req.body && typeof req.body === "object" ? req.body : {}),
+            status: "rejected",
+            rejected: true,
+            clearAssignee: true,
+            assignedToEmployeeId: "",
+          }
+        : req.body;
+    const data = await postTaskStatusToDb(upstreamBody, token);
     invalidateEmployeeTaskCache(employeeId);
+    if (effectiveStatus === "rejected" || effectiveStatus === "doing" || effectiveStatus === "done") {
+      invalidateManagerApiCache();
+    }
     const entry = data && data.status ? data.status : {};
     const key = String((data && data.taskKey) || taskKey || mainTaskId || "").trim();
     const user = { [key]: entry };
@@ -1847,6 +1860,15 @@ app.post("/api/work-orders/:id/dispatch", async (req, res) => {
     const workOrder = data && data.workOrder ? data.workOrder : null;
     if (!workOrder) {
       return res.status(502).json({ ok: false, error: "work_order_dispatch_failed" });
+    }
+    invalidateManagerApiCache();
+    const nextAssigneeId = String(
+      (req.body && req.body.assignedToEmployeeId) ||
+      (workOrder.assignedTo && workOrder.assignedTo.employeeId) ||
+      "",
+    ).trim();
+    if (nextAssigneeId) {
+      invalidateEmployeeTaskCache(nextAssigneeId);
     }
     return res.json({ ok: true, workOrder });
   } catch (err) {

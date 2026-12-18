@@ -205,3 +205,32 @@ test("buildManagerDashboard progress should follow selected month", () => {
   assert.equal(out.progress.total, 2);
   assert.equal(out.progress.percentage, 50);
 });
+
+test("buildManagerDashboard should preserve rejected status with empty assignee for assigning manager", () => {
+  const store = {
+    fseMembers: [{ employeeId: "2001", name: "A" }],
+    assignments: [
+      {
+        id: "asg_rejected_1",
+        maint: "",
+        vehicleNo: "HXD1-9999",
+        deadline: "2026-04-28",
+        status: "rejected",
+        createdAt: "2026-04-03T00:00:00.000Z",
+        assignedTo: { employeeId: "", name: "", email: "" },
+        createdBy: { employeeId: "mgr_1", name: "Manager A" },
+      },
+    ],
+  };
+  const out = buildManagerDashboard({
+    store,
+    month: "2026-04",
+    actorEmployeeId: "mgr_1",
+  });
+  assert.equal(out.overview.total, 1);
+  assert.equal(out.overview.rejected, 1);
+  assert.equal(out.assignments.length, 1);
+  assert.equal(out.assignments[0].status, "rejected");
+  assert.equal(out.assignments[0].assignedTo.employeeId, "");
+  assert.equal(out.assignments[0].createdBy.employeeId, "mgr_1");
+});

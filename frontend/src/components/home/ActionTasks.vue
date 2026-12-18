@@ -115,12 +115,16 @@ function doneUploadText(card: TaskCard) {
 }
 
 function isPendingTodo(card: TaskCard): boolean {
-  const s = getCardStatusByCard(card)
-  return s === 'todo' || s === 'rejected'
+  return getCardStatusByCard(card) === 'todo'
 }
 
+/** 被拒绝的任务已清空完成人并返还派发经理，不再显示在工程师待办中 */
+const visibleCards = computed(() =>
+  allCards.value.filter((c) => getCardStatusByCard(c) !== 'rejected'),
+)
+
 const filteredCards = computed(() =>
-  allCards.value.filter((c) => {
+  visibleCards.value.filter((c) => {
     if (activeFilter.value === 'all') return true
     if (activeFilter.value === 'todo') return isPendingTodo(c)
     return getCardStatusByCard(c) === activeFilter.value
@@ -170,13 +174,13 @@ const sortedCards = computed(() => {
 })
 const counts = computed(() => {
   let todo = 0, doing = 0, done = 0
-  allCards.value.forEach(c => {
+  visibleCards.value.forEach(c => {
     const s = getCardStatusByCard(c)
     if (s === 'doing') doing++
     else if (s === 'done') done++
-    else if (s === 'todo' || s === 'rejected') todo++
+    else if (s === 'todo') todo++
   })
-  return { todo, doing, done, all: allCards.value.length }
+  return { todo, doing, done, all: visibleCards.value.length }
 })
 
 function deadlineText(deadline: string, status: string) {

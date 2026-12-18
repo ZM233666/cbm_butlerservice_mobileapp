@@ -2,7 +2,12 @@
 import { ref, onMounted, onBeforeUnmount, computed, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { fetchManagerDashboard } from '@/api/manager'
+import { dispatchWorkOrder } from '@/api/workOrders'
+import { fetchUsers } from '@/api/users'
+import { useAuthStore } from '@/stores/auth'
+import { useToastStore } from '@/stores/toast'
 import type {
+  FseMember,
   ManagerAssignment,
   ManagerDashboard,
   ManagerReport,
@@ -32,8 +37,10 @@ function monthBounds(month = currentMonthKey()): { from: string; to: string } {
   return { from, to }
 }
 
-const { t } = useI18n()
+const { t, lang } = useI18n()
 const router = useRouter()
+const auth = useAuthStore()
+const toastStore = useToastStore()
 
 const activeTab = ref<DashTab>('all')
 const initialRange = monthBounds()
@@ -54,6 +61,38 @@ const progressTotal = ref(0)
 const progressPct = ref(0)
 const reports = ref<ManagerReport[]>([])
 const tasks = ref<ManagerAssignment[]>([])
+const fseMembers = ref<FseMember[]>([])
+const fseLoading = ref(false)
+
+const reassignTask = ref<ManagerAssignment | null>(null)
+const reassignCertificate = ref('')
+const reassignAssigneeId = ref('')
+const reassignSubmitting = ref(false)
+const reassignError = ref('')
+
+const currentManagerId = computed(() => String(auth.user?.employeeId || '').trim())
+
+const reassignCertificateOptions = computed(() =>
+  fseMembers.value
+    .flatMap((member) => member.specialWorkCertificates || [])
+    .map((cert) => String(cert.name || '').trim())
+    .filter((name, index, list) => !!name && list.indexOf(name) === index),
+)
+
+const filteredReassignMembers = computed(() => {
+  if (!reassignCertificate.value) return fseMembers.value
+  return fseMembers.value.filter((member) =>
+    (member.specialWorkCertificates || []).some(
+      (cert) => String(cert.name || '').trim() === reassignCertificate.value,
+    ),
+  )
+})
+
+watch([reassignCertificate, fseMembers], () => {
+  if (!reassignAssigneeId.value) return
+  if (filteredReassignMembers.value.some((m) => m.employeeId === reassignAssigneeId.value)) return
+  reassignAssigneeId.value = ''
+})
 
 const hintText = computed(() => {
   if (!hintKey.value) return ''
@@ -78,8 +117,12 @@ const progressText = computed(() =>
 const filteredTasks = computed(() => {
   const rows = tasks.value.slice()
   if (progressFilter.value === 'all') return rows
-  return rows.filter((row) => normalizeStatus(row.status) === progressFilter.value)
+  return rows.filter((row) => normalizeStatus(row.status, row) === progressFilter.value)
 })
+
+const returnedRejectedCount = computed(() =>
+  filteredTasks.value.filter((row) => isReturnedToCurrentManager(row)).length,
+)
 
 const filteredReports = computed(() => {
   const rows = reports.value.slice()
@@ -87,15 +130,32 @@ const filteredReports = computed(() => {
   return rows.filter((row) => normalizeStatus(row.status || '') === progressFilter.value)
 })
 
-function normalizeStatus(status: string): string {
+function normalizeStatus(status: string, row?: { rejected?: boolean } | null): string {
   const value = String(status || '').trim().toLowerCase()
+  if (value === 'rejected' || (row && row.rejected === true && value !== 'doing' && value !== 'done')) {
+    return 'rejected'
+  }
   if (value === 'done' || value === 'doing' || value === 'todo') return value
   return 'todo'
 }
 
-function managerStatusLabel(status: string): string {
-  if (status === 'done') return t.value.tcStatusDone
-  if (status === 'doing') return t.value.tcStatusDoing
+function isRejectedRow(row: ManagerAssignment): boolean {
+  return normalizeStatus(row.status, row) === 'rejected'
+}
+
+function isReturnedToCurrentManager(row: ManagerAssignment): boolean {
+  if (!isRejectedRow(row)) return false
+  const creatorId = String(row.createdBy?.employeeId || '').trim()
+  const me = currentManagerId.value
+  if (creatorId && me) return creatorId === me
+  return true
+}
+
+function managerStatusLabel(status: string, row?: { rejected?: boolean } | null): string {
+  const normalized = normalizeStatus(status, row)
+  if (normalized === 'done') return t.value.tcStatusDone
+  if (normalized === 'doing') return t.value.tcStatusDoing
+  if (normalized === 'rejected') return (t.value as any).rejectedBtn || (lang.value === 'zh' ? '已拒绝' : 'Rejected')
   return t.value.tcStatusTodo
 }
 
@@ -129,10 +189,16 @@ function applyData(data: ManagerDashboard) {
   progressTotal.value = total
   progressPct.value = pct
   reports.value = data.reports || []
+  if (Array.isArray(data.fseMembers) && data.fseMembers.length && !fseMembers.value.length) {
+    fseMembers.value = data.fseMembers
+  }
   const taskRows = Array.isArray(data.tasks) && data.tasks.length
     ? data.tasks
     : (data.assignments || [])
   tasks.value = taskRows.slice().sort((a, b) => {
+    const ra = isReturnedToCurrentManager(a) ? 0 : (isRejectedRow(a) ? 1 : 2)
+    const rb = isReturnedToCurrentManager(b) ? 0 : (isRejectedRow(b) ? 1 : 2)
+    if (ra !== rb) return ra - rb
     const ta = String(a.updatedAt || a.createdAt || a.deadline || '')
     const tb = String(b.updatedAt || b.createdAt || b.deadline || '')
     return tb.localeCompare(ta)
@@ -290,10 +356,89 @@ function formatReportMeta(r: ManagerReport): string {
 
 function taskLine(row: Pick<ManagerAssignment, 'vehicleNo' | 'maint' | 'assignedTo' | 'deadline'>): string {
   const vehicle = String(row.vehicleNo || '-').trim() || '-'
-  const maint = formatMaintLabel(row.maint)
-  const owner = row.assignedTo?.name || row.assignedTo?.employeeId || '-'
+  const maint = String(row.maint || '').trim()
+    ? formatMaintLabel(row.maint)
+    : (lang.value === 'zh' ? '待选修程' : 'Maint TBD')
+  const owner = row.assignedTo?.name || row.assignedTo?.employeeId || (lang.value === 'zh' ? '待指派' : 'Unassigned')
   const due = row.deadline || '-'
   return `${vehicle} · ${maint} · ${t.value.mgrOwner} ${owner} · ${t.value.mgrDue} ${due}`
+}
+
+async function ensureFseMembersLoaded() {
+  if (fseLoading.value) return
+  fseLoading.value = true
+  try {
+    const usersResp = await fetchUsers('fse')
+    if (Array.isArray(usersResp?.users) && usersResp.users.length) {
+      fseMembers.value = usersResp.users.map((user) => ({
+        employeeId: user.employeeId,
+        name: user.username,
+        email: user.email,
+        specialWorkCertificates: user.specialWorkCertificates || [],
+      }))
+    }
+  } catch {
+    /* keep existing fseMembers if any */
+  } finally {
+    fseLoading.value = false
+  }
+}
+
+function openReassignModal(row: ManagerAssignment) {
+  closeReportMenu()
+  reassignTask.value = row
+  reassignCertificate.value = String(row.requiredCertificateName || '').trim()
+  reassignAssigneeId.value = ''
+  reassignError.value = ''
+  void ensureFseMembersLoaded()
+}
+
+function closeReassignModal() {
+  if (reassignSubmitting.value) return
+  reassignTask.value = null
+  reassignCertificate.value = ''
+  reassignAssigneeId.value = ''
+  reassignError.value = ''
+}
+
+async function confirmReassign() {
+  const target = reassignTask.value
+  if (!target || reassignSubmitting.value) return
+  const employeeId = String(reassignAssigneeId.value || '').trim()
+  if (!employeeId) {
+    reassignError.value = lang.value === 'zh' ? '请选择新的现场服务工程师' : 'Please select an engineer'
+    return
+  }
+  reassignSubmitting.value = true
+  reassignError.value = ''
+  try {
+    await dispatchWorkOrder(target.id, {
+      assignedToEmployeeId: employeeId,
+    })
+    const picked = fseMembers.value.find((m) => m.employeeId === employeeId)
+    const pickedName = picked?.name || employeeId
+    reassignSubmitting.value = false
+    reassignTask.value = null
+    reassignCertificate.value = ''
+    reassignAssigneeId.value = ''
+    toastStore.show(
+      lang.value === 'zh' ? `已重新派发给 ${pickedName}` : `Reassigned to ${pickedName}`,
+      'success',
+    )
+    await load()
+  } catch {
+    reassignError.value = lang.value === 'zh' ? '重新派发失败，请稍后重试' : 'Reassignment failed. Please try again.'
+  } finally {
+    reassignSubmitting.value = false
+  }
+}
+
+function onTaskRowClick(row: ManagerAssignment) {
+  if (isReturnedToCurrentManager(row)) {
+    openReassignModal(row)
+    return
+  }
+  openTask(row)
 }
 
 function openTask(row: {
@@ -308,7 +453,7 @@ function openTask(row: {
     window.alert(t.value.mgrHintLoadFail)
     return
   }
-  const maint = String(row.maint || '').trim().toLowerCase() || 'c4'
+  const maint = String(row.maint || '').trim().toLowerCase()
   const title = String(row.title || row.vehicleNo || taskId).trim()
   const deadline = String(row.deadline || '').trim()
   void router
@@ -460,14 +605,32 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="manager-board__panel manager-board__panel--scroll-list">
-      <h3 class="manager-board__panel-title">{{ t.mgrTaskListTitle }}</h3>
+      <div class="manager-board__panel-head">
+        <h3 class="manager-board__panel-title">{{ t.mgrTaskListTitle }}</h3>
+        <span v-if="returnedRejectedCount > 0" class="manager-task-alert-count">
+          {{ lang === 'zh' ? `${returnedRejectedCount} 条被拒待重派` : `${returnedRejectedCount} rejected · reassign` }}
+        </span>
+      </div>
       <ul class="manager-list manager-list--fixed">
         <li v-if="!filteredTasks.length" class="manager-list__empty">{{ t.mgrNoTasks }}</li>
-        <li v-for="row in filteredTasks" :key="row.id" class="manager-list__item manager-list__item--action">
+        <li
+          v-for="row in filteredTasks"
+          :key="row.id"
+          class="manager-list__item manager-list__item--action"
+          :class="{
+            'is-rejected-returned': isReturnedToCurrentManager(row),
+            'is-rejected-other': isRejectedRow(row) && !isReturnedToCurrentManager(row),
+          }"
+        >
           <div class="manager-task-row">
-            <button type="button" class="manager-task-btn" @click="openTask(row)">
+            <button type="button" class="manager-task-btn" @click="onTaskRowClick(row)">
               <strong>{{ taskLine(row) }}</strong>
-              <span>{{ row.id }} · {{ managerStatusLabel(row.status) }}</span>
+              <span class="manager-task-btn__meta">
+                <span>{{ row.id }} · {{ managerStatusLabel(row.status, row) }}</span>
+                <em v-if="isReturnedToCurrentManager(row)" class="manager-task-badge--rejected">
+                  {{ lang === 'zh' ? '已拒绝 · 点击重新派发' : 'Rejected · Tap to reassign' }}
+                </em>
+              </span>
             </button>
             <button
               v-if="hasTaskReports(row)"
@@ -527,5 +690,88 @@ onBeforeUnmount(() => {
         </li>
       </ul>
     </div>
+
+    <Teleport to="body">
+      <div
+        v-if="reassignTask"
+        class="manager-reassign-backdrop"
+        role="presentation"
+        @click.self="closeReassignModal"
+      >
+        <div
+          class="manager-reassign-modal"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="lang === 'zh' ? '重新选择人员并派发' : 'Reassign Task'"
+        >
+          <header class="manager-reassign-modal__head">
+            <h3>{{ lang === 'zh' ? '任务已被拒绝 · 重新派发' : 'Task Rejected · Reassign' }}</h3>
+            <button
+              type="button"
+              class="manager-reassign-modal__detail"
+              @click="openTask(reassignTask); closeReassignModal()"
+            >
+              {{ lang === 'zh' ? '查看详情' : 'View details' }}
+            </button>
+          </header>
+
+          <dl class="manager-reassign-modal__info">
+            <div><dt>{{ t.mgrTaskId }}</dt><dd>{{ reassignTask.id }}</dd></div>
+            <div><dt>{{ t.mgrVehicle }}</dt><dd>{{ reassignTask.vehicleNo || '-' }}</dd></div>
+            <div><dt>{{ t.mgrMaint }}</dt><dd>{{ reassignTask.maint ? formatMaintLabel(reassignTask.maint) : (lang === 'zh' ? '待选修程' : 'Maint TBD') }}</dd></div>
+            <div><dt>{{ t.mgrDepot }}</dt><dd>{{ reassignTask.depot || '-' }}</dd></div>
+            <div><dt>{{ t.mgrDeadline }}</dt><dd>{{ reassignTask.deadline || '-' }}</dd></div>
+          </dl>
+
+          <div class="manager-reassign-modal__fields">
+            <label v-if="reassignCertificateOptions.length" class="manager-field">
+              <span class="manager-field__label">
+                {{ t.mgrCertificateType }}
+                <em class="manager-field__opt">{{ lang === 'zh' ? '可选' : 'Optional' }}</em>
+              </span>
+              <select v-model="reassignCertificate">
+                <option value="">{{ t.mgrCertificateNone }}</option>
+                <option v-for="certName in reassignCertificateOptions" :key="certName" :value="certName">
+                  {{ certName }}
+                </option>
+              </select>
+            </label>
+            <label class="manager-field">
+              <span class="manager-field__label">
+                {{ t.mgrFse }}
+                <em class="manager-field__req" aria-hidden="true">*</em>
+              </span>
+              <select v-model="reassignAssigneeId" :disabled="fseLoading || reassignSubmitting" required>
+                <option value="">{{ fseLoading ? (lang === 'zh' ? '加载工程师列表…' : 'Loading engineers…') : t.mgrSelectFse }}</option>
+                <option v-for="member in filteredReassignMembers" :key="member.employeeId" :value="member.employeeId">
+                  {{ member.name }} ({{ member.employeeId }}){{ member.email ? ` · ${member.email}` : '' }}
+                </option>
+              </select>
+            </label>
+          </div>
+
+          <p v-if="reassignError" class="manager-reassign-modal__error">{{ reassignError }}</p>
+
+          <div class="manager-reassign-modal__actions">
+            <button
+              type="button"
+              class="manager-submit manager-submit--ghost"
+              :disabled="reassignSubmitting"
+              @click="closeReassignModal"
+            >
+              {{ lang === 'zh' ? '取消' : 'Cancel' }}
+            </button>
+            <button
+              type="button"
+              class="manager-submit"
+              :disabled="reassignSubmitting || !reassignAssigneeId"
+              @click="confirmReassign"
+            >
+              {{ reassignSubmitting ? t.mgrAssigning : (lang === 'zh' ? '确认重新派发' : 'Confirm Reassign') }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </section>
 </template>

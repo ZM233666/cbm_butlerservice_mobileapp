@@ -2864,6 +2864,159 @@ button.manager-progress__stat:focus-visible {
   border-radius: 0.45rem;
 }
 
+.manager-task-alert-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #b91c1c;
+  background: rgba(220, 38, 38, 0.12);
+  border: 1px solid rgba(220, 38, 38, 0.35);
+}
+
+.manager-list__item.is-rejected-returned {
+  border-color: rgba(220, 38, 38, 0.55);
+  border-left: 4px solid #dc2626;
+  background: linear-gradient(180deg, #fef2f2 0%, #fee2e2 100%);
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.12);
+}
+
+.manager-list__item.is-rejected-returned .manager-task-btn strong {
+  color: #991b1b;
+}
+
+.manager-list__item.is-rejected-other {
+  border-color: rgba(220, 38, 38, 0.28);
+  background: rgba(254, 242, 242, 0.65);
+}
+
+.manager-task-btn__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.manager-task-badge--rejected {
+  font-style: normal;
+  font-size: 0.66rem;
+  font-weight: 750;
+  color: #fff;
+  background: #dc2626;
+  border-radius: 999px;
+  padding: 0.08rem 0.46rem;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.manager-reassign-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(15, 23, 42, 0.52);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  box-sizing: border-box;
+}
+
+.manager-reassign-modal {
+  width: 100%;
+  max-width: 24rem;
+  border-radius: 1rem;
+  background: #ffffff;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.24);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.78rem;
+}
+
+.manager-reassign-modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.manager-reassign-modal__head h3 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #991b1b;
+}
+
+.manager-reassign-modal__detail {
+  border: none;
+  background: transparent;
+  color: #00467f;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0.15rem 0.25rem;
+}
+
+.manager-reassign-modal__info {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.75rem;
+  background: #fef2f2;
+  border: 1px solid rgba(220, 38, 38, 0.2);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem 0.75rem;
+}
+
+.manager-reassign-modal__info > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.manager-reassign-modal__info dt {
+  font-size: 0.66rem;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.manager-reassign-modal__info dd {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #0f172a;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manager-reassign-modal__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.manager-reassign-modal__error {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 650;
+  color: #dc2626;
+}
+
+.manager-reassign-modal__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin-top: 0.1rem;
+}
+
 .manager-task-report__btn {
   flex: 0 0 auto;
   align-self: center;

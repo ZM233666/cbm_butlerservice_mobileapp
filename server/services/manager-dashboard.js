@@ -12,7 +12,7 @@ function normalizeText(v) {
 
 function normalizeStatus(v) {
   const raw = String(v || "").trim().toLowerCase();
-  if (raw === "todo" || raw === "doing" || raw === "done") return raw;
+  if (raw === "todo" || raw === "doing" || raw === "done" || raw === "rejected") return raw;
   return "todo";
 }
 
@@ -116,6 +116,7 @@ function buildManagerDashboard(payload) {
     todo: assignments.filter((x) => x.status === "todo").length,
     doing: assignments.filter((x) => x.status === "doing").length,
     done: assignments.filter((x) => x.status === "done").length,
+    rejected: assignments.filter((x) => x.status === "rejected").length,
   };
 
   const vehiclesNeedService = [];

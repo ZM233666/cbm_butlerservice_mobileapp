@@ -72,11 +72,12 @@ function extractModelToken(raw) {
   return deriveTrainModelFromTrainNo(s);
 }
 
-/** 展示用模板名：6Axle+C1C2C3 + c1 → 6Axle·C1 */
+/** 展示用模板名：6Axle+C1C2C3 + c1 → 6轴·C1 */
 function formatGuidanceTemplateLabel(templateKey, maint) {
   const key = String(templateKey || "").trim();
   if (!key) return "";
-  const axle = key.split("+")[0] || key;
+  const rawAxle = key.split("+")[0] || key;
+  const axle = rawAxle.replace(/(\d+)\s*Axle/i, "$1轴");
   const code = normalizeMaintCode(maint);
   if (!code) return axle;
   return `${axle}·${code}`;

@@ -34,8 +34,8 @@ test("extractModelToken should parse train numbers", () => {
 });
 
 test("formatGuidanceTemplateLabel should show axle·maint", () => {
-  assert.equal(formatGuidanceTemplateLabel("6Axle+C1C2C3", "c1"), "6Axle·C1");
-  assert.equal(formatGuidanceTemplateLabel("8Axle+C4C5C6", "C5"), "8Axle·C5");
+  assert.equal(formatGuidanceTemplateLabel("6Axle+C1C2C3", "c1"), "6轴·C1");
+  assert.equal(formatGuidanceTemplateLabel("8Axle+C4C5C6", "C5"), "8轴·C5");
 });
 
 test("selectTemplateKey should use 8-axle models first", () => {

@@ -1845,10 +1845,10 @@ function applyConfigReference() {
 }
 
 function applyLastMileageReference() {
-  // 本任务已有公里数则保留；进行中可编辑，或经理只读查看，都回填最近一次已记录公里数
+  // 本任务已有公里数则保留。待接单、进行中、经理只读都回填该车最近一次已记录公里数。
   if (mileageInputFromTask(taskDetail.value?.mileageKm)) return
   if (mileageKmInput.value) return
-  if (!canEditWork.value && !isViewOnly.value) return
+  if (!canEditWork.value && !isViewOnly.value && !canSelectMaintOnAccept.value && !isTaskTodo.value) return
   const next = mileageReferenceValue.value
   if (!next) return
   mileageKmInput.value = next

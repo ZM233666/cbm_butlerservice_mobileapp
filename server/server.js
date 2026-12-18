@@ -1376,7 +1376,8 @@ app.post("/api/task-centre", async (req, res) => {
 app.post("/api/task-status", async (req, res) => {
   if (!assertTaskDbConfigured(res)) return;
   const employeeId = String((req.body && req.body.employeeId) || "").trim();
-  const maint = normalizeMaint(req.body && req.body.maint);
+  const rawMaint = String((req.body && req.body.maint) || "").trim();
+  const maint = rawMaint ? normalizeMaint(rawMaint) : "";
   const status = normalizeStatus(req.body && req.body.status);
   const taskKey = String((req.body && req.body.taskKey) || "").trim();
   const mainTaskId = normalizeTaskKeyPart(req.body && req.body.taskId);
@@ -1394,11 +1395,14 @@ app.post("/api/task-status", async (req, res) => {
   if (!isManager && employeeId !== String(actor.employeeId || "").trim()) {
     return res.status(403).json({ ok: false, error: "forbidden" });
   }
-  if (!maint) {
-    return res.status(400).json({ ok: false, error: "maint_invalid" });
-  }
   if (!status) {
     return res.status(400).json({ ok: false, error: "status_invalid" });
+  }
+  if (rawMaint && !maint) {
+    return res.status(400).json({ ok: false, error: "maint_invalid" });
+  }
+  if (!maint && (effectiveStatus === "doing" || effectiveStatus === "done")) {
+    return res.status(400).json({ ok: false, error: "maint_invalid" });
   }
   try {
     const token = authFromRequest(req);
@@ -1920,11 +1924,17 @@ app.post("/api/manager/assignments", async (req, res) => {
     return res.status(403).json({ ok: false, error: "forbidden" });
   }
   const body = req.body && typeof req.body === "object" ? req.body : {};
+  const rawMaint = String(body.maint || "").trim();
+  const normalizedMaint = rawMaint ? normalizeMaint(rawMaint) : "";
+  if (rawMaint && !normalizedMaint) {
+    return res.status(400).json({ ok: false, error: "maint_invalid" });
+  }
   try {
     const token = authFromRequest(req);
     const data = await postManagerAssignmentToDb(
       {
         ...body,
+        maint: normalizedMaint,
         createdBy: {
           employeeId: String(actor.employeeId || "").trim(),
           name: String(actor.username || "").trim() || String(actor.employeeId || "").trim(),

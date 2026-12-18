@@ -9,7 +9,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  picked: [row: { trainNo: string; trainModel: string }]
+  picked: [row: { trainNo: string; trainModel: string; depotName?: string; bureauName?: string }]
   cleared: []
   denied: []
 }>()
@@ -122,13 +122,15 @@ async function load(prefix: string, current: number) {
 function choose(row: VehicleListRow) {
   const trainNo = String(row.train_no || '')
   const trainModel = String(row.train_model || '')
+  const depotName = String(row.depot_name || '').trim()
+  const bureauName = String(row.bureau_name || '').trim()
   if (!trainNo) return
   generation += 1
   query.value = trainNo
   rows.value = []
   message.value = ''
   closeMenu()
-  emit('picked', { trainNo, trainModel })
+  emit('picked', { trainNo, trainModel, depotName, bureauName })
 }
 
 function onKeydown(event: KeyboardEvent) {

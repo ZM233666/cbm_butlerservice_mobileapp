@@ -61,7 +61,7 @@ function normalizeAssignment(raw) {
   const assignedTo = row.assignedTo && typeof row.assignedTo === "object" ? row.assignedTo : {};
   return {
     id,
-    maint: normalizeMaint(row.maint) || "c4",
+    maint: normalizeMaint(row.maint) || "",
     vehicleNo: normalizeText(row.vehicleNo),
     depot: normalizeText(row.depot),
     requiresSpecialWorkCertificate: normalizeBoolean(row.requiresSpecialWorkCertificate),
@@ -188,12 +188,13 @@ function buildManagerDashboard(payload) {
 function createAssignment(payload, fseMembers) {
   const src = payload && typeof payload === "object" ? payload : {};
   const members = Array.isArray(fseMembers) ? fseMembers : [];
-  const maint = normalizeMaint(src.maint);
+  const rawMaint = normalizeText(src.maint);
+  const maint = rawMaint ? normalizeMaint(rawMaint) : "";
   const vehicleNo = normalizeText(src.vehicleNo);
   const deadline = normalizeText(src.deadline);
   const report = normalizeText(src.report);
   const assignedToEmployeeId = normalizeText(src.assignedToEmployeeId);
-  if (!maint) return { error: "maint_invalid" };
+  if (rawMaint && !maint) return { error: "maint_invalid" };
   if (!vehicleNo) return { error: "vehicle_required" };
   if (!assignedToEmployeeId) return { error: "assignee_required" };
 

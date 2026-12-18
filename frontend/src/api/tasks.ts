@@ -73,7 +73,7 @@ export function postTaskStatus(
   maint: string,
   status: 'todo' | 'doing' | 'done' | 'rejected',
   taskKey?: string,
-  meta?: { title?: string; deadline?: string; taskId?: string },
+  meta?: { title?: string; deadline?: string; taskId?: string; templateKey?: string },
 ) {
   return apiPost('/api/task-status', {
     employeeId,
@@ -83,6 +83,7 @@ export function postTaskStatus(
     taskId: meta?.taskId,
     title: meta?.title,
     deadline: meta?.deadline,
+    ...(meta?.templateKey ? { templateKey: meta.templateKey } : {}),
   }).then((data) => {
     clearRequestCache(`task-status:${employeeId}`)
     clearRequestCache(`home-config:${employeeId}`)

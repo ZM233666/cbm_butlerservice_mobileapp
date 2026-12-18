@@ -25,6 +25,30 @@ test("createAssignment should validate assignee and required fields", () => {
     members
   );
   assert.equal(missingAssignee.error, "assignee_not_found");
+  const invalidMaint = createAssignment(
+    { assignedToEmployeeId: "2001", maint: "invalid_level", vehicleNo: "HXD1-1" },
+    members
+  );
+  assert.equal(invalidMaint.error, "maint_invalid");
+});
+
+test("createAssignment and normalizeAssignmentsStore should allow empty maint", () => {
+  const members = [{ employeeId: "2001", name: "A" }];
+  const created = createAssignment(
+    { assignedToEmployeeId: "2001", maint: "", vehicleNo: "HXD1-8888", depot: "株洲机务段" },
+    members
+  );
+  assert.equal(created.error, undefined);
+  assert.equal(created.assignment.maint, "");
+  assert.equal(created.assignment.vehicleNo, "HXD1-8888");
+  assert.equal(created.assignment.depot, "株洲机务段");
+
+  const store = normalizeAssignmentsStore({
+    fseMembers: members,
+    assignments: [created.assignment],
+  });
+  assert.equal(store.assignments.length, 1);
+  assert.equal(store.assignments[0].maint, "");
 });
 
 test("buildManagerDashboard should aggregate overview and progress", () => {

@@ -127,6 +127,46 @@ body.tl-page {
   background: #fff !important;
 }
 
+.tl-req-star {
+  color: #dc2626;
+  font-weight: 700;
+}
+
+.tl-maint-select {
+  width: 100%;
+  min-height: 2.2rem;
+  border-radius: 0.55rem;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #18181b;
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.35rem 0.6rem;
+  box-sizing: border-box;
+}
+
+.tl-maint-hint {
+  margin: 0.3rem 0 0;
+  font-size: 0.74rem;
+  color: #0f766e;
+  line-height: 1.35;
+}
+
+.tl-maint-empty-guide {
+  padding: 1rem 0.85rem;
+  border-radius: 0.75rem;
+  border: 1px dashed rgba(148, 163, 184, 0.55);
+  background: rgba(248, 250, 252, 0.9);
+  color: #475569;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.tl-maint-empty-guide p {
+  margin: 0;
+}
+
 .tl-basic__row.is-flash dt,
 .tl-basic__row.is-flash dd {
   animation: tl-row-flash 0.9s ease-in-out 2;
@@ -134,7 +174,9 @@ body.tl-page {
 
 /* 覆盖 .tl-readonly 的 !important 底色，与行闪红同色 */
 .tl-basic__row.is-flash input.tl-mileage-input,
-.tl-basic__row input.tl-mileage-input.is-flash {
+.tl-basic__row input.tl-mileage-input.is-flash,
+.tl-basic__row.is-flash select.tl-maint-select,
+.tl-basic__row select.tl-maint-select.is-flash {
   background: rgba(220, 38, 38, 0.22) !important;
   border-color: rgba(185, 28, 28, 0.7) !important;
   box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.18);

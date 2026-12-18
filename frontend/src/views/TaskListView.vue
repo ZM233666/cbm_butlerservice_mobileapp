@@ -27,10 +27,11 @@ import {
 } from '@/utils/inspectionSeverity'
 import { buildIssueSubmitEntry, buildIssuesSubmitMap } from '@/utils/issueSubmitFormat'
 import { picSampleUrl, resolvePicSampleFileForRow, rowHasPicSample } from '@/utils/pic-samples'
-import { formatMaintLabel, normalizeMaint } from '@/utils/maint'
+import { MAINT_LEVELS, formatMaintLabel, normalizeMaint } from '@/utils/maint'
 import {
   type GuidanceDocV1,
   type GuidanceEquipmentFieldKey,
+  formatGuidanceTemplateLabel,
   getGuidanceEquipmentFlags,
   getTemplateRows,
   isGuidanceDataSyncRow,
@@ -86,7 +87,8 @@ type EquipmentRecord = {
   overhaulOrManufactureDate?: string
 }
 
-const maintType = ref<string>('c4')
+const DEFAULT_GUIDANCE_DOC_URL = '/data/guidance/brake-v1.json'
+const maintType = ref<string>('')
 const taskDetail = ref<TaskDetail | null>(null)
 const mileageKmInput = ref('')
 const guidanceDoc = ref<GuidanceDocV1 | null>(null)
@@ -165,10 +167,12 @@ const flashingEquipmentKey = ref('')
 /** 当前展开的子任务卡片（空=全部折叠） */
 const expandedRowId = ref('')
 const mileageFlash = ref(false)
+const maintFlash = ref(false)
 /** 闪红两轮（CSS 0.9s × 2）后再清除 class */
 const FLASH_CLEAR_MS = 2000
 let flashTimer: ReturnType<typeof setTimeout> | null = null
 let mileageFlashTimer: ReturnType<typeof setTimeout> | null = null
+let maintFlashTimer: ReturnType<typeof setTimeout> | null = null
 const submitConfirmOpen = ref(false)
 const mileageConfirmOpen = ref(false)
 const abnormalitySummaryOpen = ref(false)
@@ -252,17 +256,42 @@ const trainNoForTemplate = computed(() => {
       || '',
   ).trim()
 })
-const basicEmployeeId = computed(() => displayField(taskDetail.value?.employeeId || auth.user?.employeeId))
-const basicMaintLabel = computed(() =>
-  formatMaintLabel(taskDetail.value?.maint || maintType.value),
+function isValidMaintValue(raw: unknown): boolean {
+  if (normalizeMaint(raw)) return true
+  const compact = String(raw || '').trim().toLowerCase().replace(/[/\s_-]/g, '')
+  return compact === 'c1c3' || compact === 'c4c6'
+}
+
+const hasServerBoundMaint = computed(() => {
+  if (taskDetail.value) return isValidMaintValue(taskDetail.value.maint)
+  return isValidMaintValue(route.query.maint)
+})
+
+const hasEffectiveMaint = computed(() => isValidMaintValue(maintType.value))
+
+const isAwaitingMaintSelection = computed(() =>
+  !hasServerBoundMaint.value && (currentTaskStatus.value === 'todo' || currentTaskStatus.value === 'rejected'),
 )
 
+const canSelectMaintOnAccept = computed(() => !isViewOnly.value && isAwaitingMaintSelection.value)
+
+const basicEmployeeId = computed(() => displayField(taskDetail.value?.employeeId || auth.user?.employeeId))
+const basicMaintLabel = computed(() => {
+  const raw = taskDetail.value?.maint || maintType.value
+  if (!isValidMaintValue(raw)) {
+    return lang.value === 'zh' ? '待选择修程' : 'Pending maintenance'
+  }
+  return formatMaintLabel(raw)
+})
+
 const guidanceUnverified = computed(() => {
+  if (isAwaitingMaintSelection.value) return false
   const state = taskDetail.value?.guidance?.state
   return state === 'unbound' || state === 'unknown' || state === 'missing'
 })
 const COMPLETION_LIMIT = '版本未知，不能按指导书确认检查完整'
 const guidanceHistoryNotice = computed(() => {
+  if (isAwaitingMaintSelection.value) return ''
   const guidance = taskDetail.value?.guidance
   if (!guidance || guidance.state === 'bound') return ''
   const limit = String(guidance.limit || COMPLETION_LIMIT).trim()
@@ -273,8 +302,22 @@ const guidanceHistoryNotice = computed(() => {
 const guidanceTemplateKey = computed(() => {
   const guidance = taskDetail.value?.guidance
   if (guidance?.state === 'bound' && guidance.templateKey) return guidance.templateKey
-  if (guidance && guidance.state !== 'bound') return ''
+  if (!isAwaitingMaintSelection.value && guidance && guidance.state !== 'bound') return ''
+  if (!hasEffectiveMaint.value) return ''
   return selectTemplateKey(trainNoForTemplate.value, maintType.value, guidanceDoc.value?.templateSelection)
+})
+const selectedTemplatePreviewText = computed(() => {
+  if (!canSelectMaintOnAccept.value) return ''
+  if (!hasEffectiveMaint.value || !guidanceTemplateKey.value) {
+    return lang.value === 'zh'
+      ? '选择修程后将按车型自动生成任务列表模板'
+      : 'Checklist template will be generated once maintenance is selected'
+  }
+  const tplLabel = formatGuidanceTemplateLabel(guidanceTemplateKey.value, maintType.value)
+  const count = guidanceRows.value.length
+  return lang.value === 'zh'
+    ? `已生成模板：${tplLabel}（${count} 项检查任务）`
+    : `Template ready: ${tplLabel} (${count} items)`
 })
 const historicalSavedRows = computed<GuidanceRow[]>(() => {
   const rows: GuidanceRow[] = []
@@ -1038,6 +1081,21 @@ function focusMileageField() {
   mileageFlashTimer = setTimeout(() => {
     mileageFlash.value = false
     mileageFlashTimer = null
+  }, FLASH_CLEAR_MS)
+}
+
+function focusMaintField() {
+  maintFlash.value = true
+  void nextTick(() => {
+    const el = document.querySelector('[data-maint-field]') as HTMLElement | null
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    const select = el?.querySelector('select') as HTMLSelectElement | null
+    select?.focus({ preventScroll: true })
+  })
+  if (maintFlashTimer) clearTimeout(maintFlashTimer)
+  maintFlashTimer = setTimeout(() => {
+    maintFlash.value = false
+    maintFlashTimer = null
   }, FLASH_CLEAR_MS)
 }
 
@@ -1900,21 +1958,17 @@ async function toggleHistory() {
   }
 }
 
-async function loadGuidanceForCurrentTask(token: number) {
-  const guidance = taskDetail.value?.guidance
-  if (!guidance || guidance.state !== 'bound' || !guidance.documentUrl || !guidance.templateKey) {
-    guidanceDoc.value = null
-    return
-  }
-  const cachedDoc = guidanceDocCache.get(guidance.documentUrl)
+async function loadGuidanceDocumentByUrl(documentUrl: string, token: number) {
+  const url = String(documentUrl || DEFAULT_GUIDANCE_DOC_URL).trim() || DEFAULT_GUIDANCE_DOC_URL
+  const cachedDoc = guidanceDocCache.get(url)
   if (cachedDoc) {
     guidanceDoc.value = cachedDoc
     return
   }
   try {
-    const data = await fetchGuidanceTasks(guidance.documentUrl)
+    const data = await fetchGuidanceTasks(url)
     if (token !== hydrateGeneration) return
-    guidanceDocCache.set(guidance.documentUrl, data)
+    guidanceDocCache.set(url, data)
     guidanceDoc.value = data
   } catch {
     guidanceDoc.value = null
@@ -1922,7 +1976,21 @@ async function loadGuidanceForCurrentTask(token: number) {
   }
 }
 
+async function loadGuidanceForCurrentTask(token: number) {
+  const guidance = taskDetail.value?.guidance
+  if (guidance?.state === 'bound' && guidance.documentUrl && guidance.templateKey) {
+    await loadGuidanceDocumentByUrl(guidance.documentUrl, token)
+    return
+  }
+  if (isAwaitingMaintSelection.value && hasEffectiveMaint.value) {
+    await loadGuidanceDocumentByUrl(DEFAULT_GUIDANCE_DOC_URL, token)
+    return
+  }
+  guidanceDoc.value = null
+}
+
 async function hydrateTaskPage() {
+  maintType.value = ''
   applyMaintFromQueryOrDetail(route.query.maint)
 
   taskDetail.value = null
@@ -1966,6 +2034,7 @@ async function hydrateTaskPage() {
           taskDetail.value = detailData.task
           applyMileageFromDetail(detailData.task)
           if (detailData.task.maint) applyMaintFromQueryOrDetail(detailData.task.maint)
+          else maintType.value = ''
           if (
             detailData.task.status === 'todo'
             || detailData.task.status === 'doing'
@@ -2529,6 +2598,7 @@ async function setTaskStatus(status: 'todo' | 'doing' | 'done' | 'rejected'): Pr
         taskId: mainTaskId.value,
         title: String(route.query.title || '').trim(),
         deadline: String(route.query.deadline || '').trim(),
+        templateKey: status === 'doing' ? guidanceTemplateKey.value : undefined,
       },
     ) as any
     if (data && data.ok === false) return false
@@ -2560,10 +2630,62 @@ async function onSave() {
 
 async function onAccept() {
   if (isViewOnly.value) return
+  if (canSelectMaintOnAccept.value && !normalizeMaint(maintType.value)) {
+    toast(
+      lang.value === 'zh' ? '请先选择修程标准后再接受任务' : 'Please select a maintenance standard before accepting',
+      'warn',
+    )
+    focusMaintField()
+    return
+  }
+  if (hasEffectiveMaint.value && !guidanceDoc.value) {
+    await loadGuidanceDocumentByUrl(DEFAULT_GUIDANCE_DOC_URL, hydrateGeneration)
+  }
+  const selectedMaint = maintType.value
+  const selectedTplKey = guidanceTemplateKey.value
   const ok = await setTaskStatus('doing')
   if (ok) {
     currentTaskStatus.value = 'doing'
     homeRefreshStamp.value = Date.now()
+    if (mainTaskId.value) {
+      try {
+        const refreshed = await fetchTaskDetail(mainTaskId.value)
+        if (refreshed?.task) {
+          taskDetail.value = {
+            ...refreshed.task,
+            maint: refreshed.task.maint || selectedMaint,
+            status: 'doing',
+          }
+          if (refreshed.task.guidance?.state === 'bound' && refreshed.task.guidance.documentUrl) {
+            await loadGuidanceDocumentByUrl(refreshed.task.guidance.documentUrl, hydrateGeneration)
+          } else if (!guidanceDoc.value && selectedMaint) {
+            await loadGuidanceDocumentByUrl(DEFAULT_GUIDANCE_DOC_URL, hydrateGeneration)
+          }
+        }
+      } catch {
+        if (taskDetail.value) {
+          taskDetail.value = {
+            ...taskDetail.value,
+            maint: taskDetail.value.maint || selectedMaint,
+            status: 'doing',
+            ...(selectedTplKey && (!taskDetail.value.guidance || taskDetail.value.guidance.state !== 'bound')
+              ? { guidance: { state: 'bound', templateKey: selectedTplKey, documentUrl: DEFAULT_GUIDANCE_DOC_URL } }
+              : {}),
+          }
+        }
+      }
+    } else if (taskDetail.value) {
+      taskDetail.value = {
+        ...taskDetail.value,
+        maint: taskDetail.value.maint || selectedMaint,
+        status: 'doing',
+      }
+    }
+    if (archiveMatch.value === 'matched') {
+      applyLastMileageReference()
+      applyConfigReference()
+    }
+    persistTaskListCache()
   }
   toast(ok ? (t.value as any).acceptedToDoing : t.value.saved, ok ? 'success' : 'warn')
 }
@@ -2944,6 +3066,13 @@ watch(mainTaskId, (next, prev) => {
   if (next && next !== prev) hydrateTaskPage()
 })
 
+watch(maintType, (next) => {
+  if (!isAwaitingMaintSelection.value) return
+  if (isValidMaintValue(next) && !guidanceDoc.value) {
+    void loadGuidanceDocumentByUrl(DEFAULT_GUIDANCE_DOC_URL, hydrateGeneration)
+  }
+})
+
 watch([uploadRecords, issueRecords, equipmentRecords, currentTaskStatus, maintType, mileageKmInput], () => {
   persistTaskListCache()
 }, { deep: true })
@@ -2983,6 +3112,10 @@ onUnmounted(() => {
     clearTimeout(mileageFlashTimer)
     mileageFlashTimer = null
   }
+  if (maintFlashTimer) {
+    clearTimeout(maintFlashTimer)
+    maintFlashTimer = null
+  }
 })
 </script>
 
@@ -3014,7 +3147,30 @@ onUnmounted(() => {
             <button type="button" @click="discardLocalDraft">使用服务器数据</button>
           </div>
           <div class="tl-basic__row"><dt>{{ t.depot }}</dt><dd><input class="tl-readonly" :value="basicServiceLocation" readonly /></dd></div>
-          <div class="tl-basic__row"><dt>{{ t.maint }}</dt><dd><input class="tl-readonly" :value="basicMaintLabel" readonly /></dd></div>
+          <div
+            class="tl-basic__row"
+            data-maint-field
+            :class="{ 'is-flash': maintFlash }"
+          >
+            <dt>{{ t.maint }}<span v-if="canSelectMaintOnAccept" class="tl-req-star" aria-hidden="true"> *</span></dt>
+            <dd>
+              <template v-if="canSelectMaintOnAccept">
+                <select
+                  v-model="maintType"
+                  class="tl-maint-select"
+                  :class="{ 'is-flash': maintFlash }"
+                  aria-required="true"
+                >
+                  <option value="">{{ lang === 'zh' ? '请选择修程标准（接单必选）' : 'Select maintenance standard (required)' }}</option>
+                  <option v-for="level in MAINT_LEVELS" :key="level" :value="level">
+                    {{ formatMaintLabel(level) }}
+                  </option>
+                </select>
+                <p v-if="selectedTemplatePreviewText" class="tl-maint-hint">{{ selectedTemplatePreviewText }}</p>
+              </template>
+              <input v-else class="tl-readonly" :value="basicMaintLabel" readonly />
+            </dd>
+          </div>
           <div class="tl-basic__row"><dt>{{ t.deadline }}</dt><dd><input class="tl-readonly" :value="basicDeadline" readonly /></dd></div>
           <div
             class="tl-basic__row"
@@ -3087,6 +3243,14 @@ onUnmounted(() => {
         </header>
 
         <div class="tl-subtask-list">
+              <div v-if="isAwaitingMaintSelection && !hasEffectiveMaint" class="tl-maint-empty-guide">
+                <p v-if="canSelectMaintOnAccept">
+                  {{ lang === 'zh' ? '请在上方选择「修程标准」，系统将根据车型与修程自动生成任务列表模板，随后点击「接受」开始任务。' : 'Select a maintenance standard above to generate the task checklist template, then tap Accept to start.' }}
+                </p>
+                <p v-else>
+                  {{ lang === 'zh' ? '待工程师接受任务并选择修程标准后生成任务列表模板。' : 'Checklist template will be generated once the engineer selects a maintenance standard on acceptance.' }}
+                </p>
+              </div>
               <template v-for="(row, idx) in visibleRows" :key="row.id">
             <div v-if="isDataSyncStart(idx)" class="tl-section-break tl-section-break--card">
                       <strong>{{ lang === 'zh' ? '数据同步阶段' : 'Data Synchronization' }}</strong>

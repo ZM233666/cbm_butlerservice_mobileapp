@@ -3025,6 +3025,69 @@ button.manager-progress__stat:focus-visible {
   font-weight: 900;
   letter-spacing: -0.01em;
   color: #0f172a;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.mgr-step__badge--opt {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #64748b;
+  background: rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.manager-board__panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  margin-bottom: 0.35rem;
+}
+
+.manager-board__panel-head .manager-board__panel-title {
+  margin-bottom: 0;
+}
+
+.manager-form-legend {
+  margin: 0;
+  font-size: 0.7rem;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.manager-field__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  flex-wrap: wrap;
+}
+
+.manager-field__req {
+  font-style: normal;
+  font-weight: 800;
+  color: #dc2626;
+  line-height: 1;
+}
+
+.manager-field__opt {
+  font-style: normal;
+  font-size: 0.62rem;
+  font-weight: 650;
+  color: #64748b;
+  background: rgba(148, 163, 184, 0.16);
+  border-radius: 999px;
+  padding: 0.06rem 0.36rem;
+  line-height: 1.25;
 }
 
 .mgr-step__sub {

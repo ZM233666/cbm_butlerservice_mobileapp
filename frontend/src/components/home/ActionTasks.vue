@@ -16,7 +16,7 @@ const props = defineProps<{
 
 const auth = useAuthStore()
 const router = useRouter()
-const { t } = useI18n()
+const { t, lang } = useI18n()
 
 const cards = ref<TaskCard[]>([])
 const statusStore = ref<TaskStatusStore>({})
@@ -102,7 +102,10 @@ function getTrainNo(card: TaskCard) {
 
 /** 统一副标题：车号 · 修程 · 地点 */
 function cardIdentityLine(card: TaskCard) {
-  return `${getTrainNo(card)} · ${formatMaintLabel(card.maint)} · ${getDepot(card)}`
+  const maintText = String(card.maint || '').trim()
+    ? formatMaintLabel(card.maint)
+    : (lang.value === 'zh' ? '待选修程' : 'Maint TBD')
+  return `${getTrainNo(card)} · ${maintText} · ${getDepot(card)}`
 }
 
 function doneUploadText(card: TaskCard) {

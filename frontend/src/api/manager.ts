@@ -22,7 +22,7 @@ export function fetchManagerDashboard(
 
 export interface CreateAssignmentPayload {
   assignedToEmployeeId: string
-  maint: string
+  maint?: string
   vehicleNo: string
   trainModel?: string
   depot: string

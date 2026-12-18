@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { fetchManagerDashboard, postAssignment } from '@/api/manager'
 import { fetchGuidanceTasks } from '@/api/tasks'
+import { fetchVehicleDetail } from '@/api/vehicles'
 import type { FseMember, ManagerAssignment, ManagerDashboard } from '@/types/manager'
 import { fetchUsers } from '@/api/users'
 import { useI18n } from '@/composables/useI18n'
@@ -66,19 +67,46 @@ const checklistCount = computed(() => {
   return Number.isFinite(n) ? n : 0
 })
 const checklistPillText = computed(() => {
+  if (!hasSelectedMaint.value) {
+    return lang.value === 'zh' ? '待工程师接单时确定清单' : 'Checklist set on accept'
+  }
   if (!canResolveTemplate.value) return t.value.tcTaskChecklist
   return `${selectedGuidanceTemplateLabel.value} · ${t.value.tcChecklistCount.replace('{n}', String(checklistCount.value))}`
 })
 
-function onTrainPicked(row: { trainNo: string; trainModel: string }) {
+let depotLookupGeneration = 0
+
+async function fillDepotFromVehicleDetail(trainNo: string, generation: number) {
+  try {
+    const res = await fetchVehicleDetail(trainNo)
+    if (generation !== depotLookupGeneration) return
+    if (vehicleNo.value !== trainNo) return
+    const autoDepot = String(res?.vehicle?.depot_name || res?.vehicle?.bureau_name || '').trim()
+    if (autoDepot && !depot.value.trim()) {
+      depot.value = autoDepot
+    }
+  } catch {
+    /* ignore: user can still type depot manually */
+  }
+}
+
+function onTrainPicked(row: { trainNo: string; trainModel: string; depotName?: string; bureauName?: string }) {
+  const generation = ++depotLookupGeneration
   vehicleNo.value = row.trainNo
   trainModel.value = row.trainModel
   vehiclePicked.value = true
+  const autoDepot = String(row.depotName || row.bureauName || '').trim()
+  depot.value = autoDepot
+  if (!autoDepot) {
+    void fillDepotFromVehicleDetail(row.trainNo, generation)
+  }
 }
 
 function onTrainCleared() {
+  depotLookupGeneration += 1
   vehicleNo.value = ''
   trainModel.value = ''
+  depot.value = ''
   vehiclePicked.value = false
 }
 
@@ -129,7 +157,9 @@ const dispatchSummary = computed(() => {
   const vehicleLabel = model && v !== dash ? `${v} / ${model}` : v
   const m = canResolveTemplate.value
     ? `${maintDisplay.value} · ${selectedGuidanceTemplateLabel.value}`
-    : (maintDisplay.value || dash)
+    : (hasSelectedMaint.value
+      ? maintDisplay.value
+      : (lang.value === 'zh' ? '待工程师接单时选择修程' : 'Maintenance TBD on accept'))
   const who = selectedFseName.value || dash
   const s = String(plannedStart.value || '').trim() || dash
   const d = String(deadline.value || '').trim() || dash
@@ -302,7 +332,6 @@ async function onAssign() {
 
   if (
     !assignee.value ||
-    !maint.value ||
     !depot.value.trim() ||
     !vehiclePicked.value ||
     !vehicleNo.value ||
@@ -323,7 +352,7 @@ async function onAssign() {
     const depotText = depot.value.trim()
     const result = await postAssignment({
       assignedToEmployeeId: assignee.value,
-      maint: maint.value,
+      maint: maint.value || '',
       depot: depotText,
       vehicleNo: vehicleNo.value,
       trainModel: trainModel.value.trim(),
@@ -386,19 +415,28 @@ onMounted(async () => {
     </div>
 
     <div class="manager-board__panel">
-      <h2 class="manager-board__panel-title">{{ t.mgrAssignTitle }}</h2>
+      <div class="manager-board__panel-head">
+        <h2 class="manager-board__panel-title">{{ t.mgrAssignTitle }}</h2>
+        <p class="manager-form-legend">
+          <span class="manager-field__req" aria-hidden="true">*</span>
+          {{ lang === 'zh' ? '为必选项，其余为可选项' : 'Required fields; others are optional' }}
+        </p>
+      </div>
       <form class="manager-assign-form manager-assign-form--steps" @submit.prevent="onAssign">
         <section class="mgr-step" aria-label="Step 1">
           <header class="mgr-step__head">
             <span class="mgr-step__no" aria-hidden="true">1</span>
             <div class="mgr-step__copy">
-              <p class="mgr-step__title">{{ lang === 'zh' ? '任务人员' : 'Task Personnel' }}</p>
-              <p class="mgr-step__sub">{{ lang === 'zh' ? '选择工程师，填写车号（自动带出车型）与地点' : 'Pick an engineer; train model follows vehicle no.' }}</p>
+              <p class="mgr-step__title">{{ lang === 'zh' ? '任务人员和车辆' : 'Task Personnel & Vehicle' }}</p>
+              <p class="mgr-step__sub">{{ lang === 'zh' ? '选择工程师与车辆编号（自动带出车型与服务地点/机务段）' : 'Pick an engineer & vehicle no. (auto-fills model & depot)' }}</p>
             </div>
           </header>
           <div class="mgr-step__fields">
             <label class="manager-field">
-              <span>{{ t.mgrCertificateType }}</span>
+              <span class="manager-field__label">
+                {{ t.mgrCertificateType }}
+                <em class="manager-field__opt">{{ lang === 'zh' ? '可选' : 'Optional' }}</em>
+              </span>
               <select v-model="requiredCertificateName">
                 <option value="">{{ t.mgrCertificateNone }}</option>
                 <option v-for="certificateName in certificateOptions" :key="certificateName" :value="certificateName">
@@ -407,7 +445,10 @@ onMounted(async () => {
               </select>
             </label>
             <label class="manager-field">
-              <span>{{ t.mgrFse }}</span>
+              <span class="manager-field__label">
+                {{ t.mgrFse }}
+                <em class="manager-field__req" aria-hidden="true">*</em>
+              </span>
               <select v-model="assignee" required>
                 <option value="">{{ t.mgrSelectFse }}</option>
                 <option v-for="member in filteredFseMembers" :key="member.employeeId" :value="member.employeeId">
@@ -416,19 +457,28 @@ onMounted(async () => {
               </select>
             </label>
             <label class="manager-field">
-              <span>{{ t.mgrVehicleNo }}</span>
+              <span class="manager-field__label">
+                {{ t.mgrVehicleNo }}
+                <em class="manager-field__req" aria-hidden="true">*</em>
+              </span>
               <TrainNoPicker :committed-train-no="vehicleNo" :placeholder="t.tcTrainPlaceholder" @picked="onTrainPicked" @cleared="onTrainCleared" />
             </label>
             <label class="manager-field">
-              <span>{{ t.tcTrainModel }}</span>
+              <span class="manager-field__label">
+                {{ t.tcTrainModel }}
+                <em class="manager-field__req" aria-hidden="true">*</em>
+              </span>
               <input v-model="trainModel" type="text" :placeholder="t.tcTrainModelPlaceholder" readonly />
             </label>
             <label class="manager-field manager-field--full">
-              <span>{{ lang === 'zh' ? '服务地点/机务段' : 'Service Location / Depot' }}</span>
+              <span class="manager-field__label">
+                {{ lang === 'zh' ? '服务地点/机务段' : 'Service Location / Depot' }}
+                <em class="manager-field__req" aria-hidden="true">*</em>
+              </span>
               <input
                 v-model="depot"
                 type="text"
-                :placeholder="lang === 'zh' ? '服务地点/机务段' : 'Service Location / Depot'"
+                :placeholder="lang === 'zh' ? '选择车辆编号后自动带出，可手动修改' : 'Auto-filled from vehicle no., editable'"
                 required
               />
             </label>
@@ -439,15 +489,21 @@ onMounted(async () => {
           <header class="mgr-step__head">
             <span class="mgr-step__no" aria-hidden="true">2</span>
             <div class="mgr-step__copy">
-              <p class="mgr-step__title">{{ lang === 'zh' ? '内容与标准' : 'What & How' }}</p>
-              <p class="mgr-step__sub">{{ lang === 'zh' ? '选修程后按车型自动匹配任务清单' : 'Pick maintenance; checklist follows train model' }}</p>
+              <p class="mgr-step__title">
+                {{ lang === 'zh' ? '内容与标准' : 'What & How' }}
+                <span class="mgr-step__badge mgr-step__badge--opt">{{ lang === 'zh' ? '可选' : 'Optional' }}</span>
+              </p>
+              <p class="mgr-step__sub">{{ lang === 'zh' ? '修程标准可留空，由工程师接受任务时选择并生成任务清单' : 'Optional: leave blank for the engineer to select on acceptance' }}</p>
             </div>
           </header>
           <div class="mgr-step__fields mgr-step__fields--standard">
             <label class="manager-field mgr-step__field--maintenance">
-              <span>{{ t.mgrMaint }}</span>
-              <select v-model="maint" required>
-                <option value="" disabled>{{ t.tcMaintPlaceholder }}</option>
+              <span class="manager-field__label">
+                {{ t.mgrMaint }}
+                <em class="manager-field__opt">{{ lang === 'zh' ? '可选' : 'Optional' }}</em>
+              </span>
+              <select v-model="maint">
+                <option value="">{{ lang === 'zh' ? '暂不指定（工程师接单时选择）' : 'Not specified (engineer selects on accept)' }}</option>
                 <option v-for="level in MAINT_LEVELS" :key="level" :value="level">
                   {{ formatMaintLabel(level) }}
                 </option>
@@ -469,11 +525,17 @@ onMounted(async () => {
           </header>
           <div class="mgr-step__fields">
             <label class="manager-field manager-field--full">
-              <span>{{ (t as any).mgrPlannedStart }}</span>
+              <span class="manager-field__label">
+                {{ (t as any).mgrPlannedStart }}
+                <em class="manager-field__req" aria-hidden="true">*</em>
+              </span>
               <input v-model="plannedStart" type="date" required />
             </label>
             <label class="manager-field manager-field--full">
-              <span>{{ t.mgrDeadline }}</span>
+              <span class="manager-field__label">
+                {{ t.mgrDeadline }}
+                <em class="manager-field__req" aria-hidden="true">*</em>
+              </span>
               <input v-model="deadline" type="date" required />
             </label>
             <div class="mgr-summary manager-field--full" role="note" aria-label="Dispatch summary">
@@ -523,7 +585,7 @@ onMounted(async () => {
                 {{ assignment.vehicleNo || '-' }}
                 <template v-if="assignment.trainModel"> / {{ assignment.trainModel }}</template>
               </td>
-              <td>{{ formatMaintLabel(assignment.maint) }}</td>
+              <td>{{ assignment.maint ? formatMaintLabel(assignment.maint) : (lang === 'zh' ? '待选' : 'TBD') }}</td>
               <td>{{ assignment.depot || '-' }}</td>
               <td>{{ assignment.assignedTo?.name || assignment.assignedTo?.employeeId || '-' }}</td>
               <td>{{ managerStatusLabel(assignment.status) }}</td>

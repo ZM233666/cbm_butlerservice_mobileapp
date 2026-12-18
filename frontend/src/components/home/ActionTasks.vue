@@ -329,7 +329,11 @@ watch(
             class="segment-btn"
             :class="[
               `segment-btn--${f}`,
-              { 'is-active': activeFilter === f, 'has-doing-bar': f === 'doing' && counts.doing > 0 },
+              {
+                'is-active': activeFilter === f,
+                'has-doing-bar': f === 'doing' && counts.doing > 0,
+                'has-todo-alert': f === 'todo' && counts.todo > 0,
+              },
             ]"
             role="tab"
             :aria-selected="activeFilter === f"

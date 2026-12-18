@@ -626,10 +626,11 @@ onBeforeUnmount(() => {
             <button type="button" class="manager-task-btn" @click="onTaskRowClick(row)">
               <strong>{{ taskLine(row) }}</strong>
               <span class="manager-task-btn__meta">
-                <span>{{ row.id }} · {{ managerStatusLabel(row.status, row) }}</span>
+                <span class="manager-task-btn__id">{{ row.id }}</span>
                 <em v-if="isReturnedToCurrentManager(row)" class="manager-task-badge--rejected">
-                  {{ lang === 'zh' ? '已拒绝 · 点击重新派发' : 'Rejected · Tap to reassign' }}
+                  {{ lang === 'zh' ? '待重派' : 'Reassign' }}
                 </em>
+                <em v-else class="manager-task-btn__status">{{ managerStatusLabel(row.status, row) }}</em>
               </span>
             </button>
             <button

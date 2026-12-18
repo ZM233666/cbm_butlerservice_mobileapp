@@ -416,6 +416,40 @@ body {
 }
 
 .segment-btn--todo { color: var(--status-todo); }
+
+@keyframes segment-todo-alert {
+  0%,
+  100% {
+    border-color: rgba(184, 134, 11, 0.45);
+    box-shadow: 0 0 0 0 rgba(184, 134, 11, 0.12);
+    background: var(--surface-muted);
+  }
+  50% {
+    border-color: #b8860b;
+    box-shadow: 0 0 0 6px rgba(184, 134, 11, 0.28);
+    background: #fff8e8;
+  }
+}
+
+.segment-btn--todo.has-todo-alert {
+  opacity: 1;
+  animation: segment-todo-alert 1.2s ease-in-out infinite;
+}
+
+.segment-btn--todo.has-todo-alert.is-active {
+  animation: segment-todo-alert 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .segment-btn--todo.has-todo-alert,
+  .segment-btn--todo.has-todo-alert.is-active {
+    animation: none;
+    opacity: 1;
+    border-color: #b8860b;
+    box-shadow: 0 0 0 3px rgba(184, 134, 11, 0.28);
+    background: #fff8e8;
+  }
+}
 .segment-btn--doing { color: var(--status-doing); }
 .segment-btn--done { color: var(--status-done); }
 .segment-btn--all { color: var(--status-all); }
@@ -2679,6 +2713,12 @@ button.my-info-row.my-info-row--action {
   box-sizing: border-box;
 }
 
+.manager-list--fixed > .manager-list__item.is-rejected-returned {
+  height: auto;
+  min-height: 4.15rem;
+  max-height: none;
+}
+
 .manager-list--fixed .manager-task-btn,
 .manager-list--fixed .manager-report-btn {
   height: 100%;
@@ -2898,7 +2938,38 @@ button.manager-progress__stat:focus-visible {
   justify-content: space-between;
   gap: 0.4rem;
   width: 100%;
-  flex-wrap: wrap;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.manager-list--fixed .manager-task-btn span.manager-task-btn__meta {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 100%;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.manager-list--fixed .manager-task-btn span.manager-task-btn__id {
+  display: block;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manager-list--fixed .manager-task-btn__status,
+.manager-task-badge--rejected {
+  flex: 0 0 auto;
+}
+
+.manager-task-btn__status {
+  font-style: normal;
+  color: #64748b;
 }
 
 .manager-task-badge--rejected {
